@@ -704,7 +704,7 @@
     window.scrollTo(0, 0);
     if (p === "dashboard") showDash();
     if (p === "channels") drawBand();
-    if (p !== page) { page = p; subscribe(); }
+    if (p !== page) { page = p; subscribe(); if (infoLoaded) loadInfo().catch(() => {}); }
   }
   window.addEventListener("hashchange", showPage);
 
@@ -732,8 +732,14 @@
   const seen = (t_us) => { const off = t_us - performance.now() * 1000; if (clockOff == null || off > clockOff || clockOff - off > 2e6) clockOff = off; };
 
   // ---------------------------------------------------------------- info
+  // `/info`, and with it what the page on show needs. It runs every 15 s; fetching every
+  // page's data each time was eight requests at once, which a browser sends on six
+  // connections, and the Timer has eight. Now it is one request, plus the open page's own.
+  let infoLoaded = false;
   async function loadInfo() {
     info = await json("/info");
+    const first = !infoLoaded, on = (...pages) => first || pages.includes(page);
+    infoLoaded = true;
     const c = caps(), rp = info.host === "rp2350";
     $("title").textContent = info.name || "OFT Timer";
     document.title = `${info.id} · OFT Timer`;
@@ -746,22 +752,22 @@
     $("fw").textContent = $("node-ver").textContent = nodes.length ? nodes.join("; ") : "No Node has introduced itself yet.";
     $("fw-actions").hidden = !rp;
     $("wt-card").hidden = !rp;
-    if (rp && $("wt").hidden) pollWireTest();
-    if (rp && !fwBusy) loadFwTimer();
+    if (rp && $("wt").hidden && on("diagnostics")) pollWireTest();
+    if (rp && !fwBusy && on("firmware")) loadFwTimer();
     if (!rp) { $("fwup-now").textContent = "This Timer is updated with its host's own tools."; }
     const nodeUp = ((c["fw.update"] || {}).nodes || []).includes("uart");
     $("nodeup").hidden = !nodeUp;
-    if (nodeUp && !nodeBusy) pollNodeFlash(false);
+    if (nodeUp && !nodeBusy && on("firmware")) pollNodeFlash(false);
     const persist = !!(c.config && c.config.persist);
     $("persist").hidden = !persist;
     $("th-scope-row").hidden = !(c.config && c.config.seat_thresholds);
     if ($("nav-network").hidden !== !c.network) { $("nav-network").hidden = !c.network; showPage(); }
     $("net-name").textContent = `http://${String(info.id).toLowerCase()}.local:${location.port || 80}/ where .local names resolve`;
-    if (persist) loadSaveState(); else { saveState = null; setupState(); }
+    if (!persist) { saveState = null; setupState(); } else if (on("setup", "dashboard")) loadSaveState();
     showControl();
-    if (c.network && !netDirty) loadNetwork();
+    if (c.network && !netDirty && on("network")) loadNetwork();
     if ($("nav-advanced").hidden !== !c.pins) { $("nav-advanced").hidden = !c.pins; showPage(); }
-    if (c.pins && !pinsDirty) loadPins();
+    if (c.pins && !pinsDirty && on("advanced")) loadPins();
     showDash();
     planInit();
     if (bootId && bootId !== info.boot_id) { note(persist ? "The Timer restarted." : "The Timer restarted; settings are back to their defaults."); resetData(); setDirty(false); await loadConfig(); }
