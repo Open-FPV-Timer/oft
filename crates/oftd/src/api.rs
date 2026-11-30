@@ -234,6 +234,9 @@ async fn handle_ws(socket: WebSocket, t: Arc<Timer>) {
     let mut decim_count: [u32; 8] = [0; 8];
     // This stream's control claim; it ends with the stream.
     let mut claim: Option<(u32, u32)> = None;
+    // The last crossing sent on this stream. Crossings go out in `seq` order with none left
+    // out (spec §6.4): after falling behind, the ones missed are sent from the Timer's list.
+    let mut sent_seq: u64 = 0;
 
     let hello = t.hello_json();
     if tx.send(WsMsg::Text(hello.to_string().into())).await.is_err() {
@@ -252,8 +255,11 @@ async fn handle_ws(socket: WebSocket, t: Arc<Timer>) {
                                 match serde_json::from_value::<Sub>(v) {
                                     Ok(s) => {
                                         // Replay missed crossings on request.
-                                        if let Some(since) = s.crossings.as_ref().and_then(|c| c.since) {
-                                            for c in t.crossings_since(since) {
+                                        if let Some(cs) = s.crossings.as_ref() {
+                                            // From `since` if given, otherwise from now on.
+                                            sent_seq = cs.since.unwrap_or_else(|| t.crossings_since(0).last().map_or(0, |c| c.seq));
+                                            for c in t.crossings_since(sent_seq) {
+                                                sent_seq = c.seq;
                                                 let _ = tx.send(WsMsg::Text(serde_json::to_string(&c).unwrap().into())).await;
                                             }
                                         }
@@ -306,11 +312,30 @@ async fn handle_ws(socket: WebSocket, t: Arc<Timer>) {
             ev = events.recv() => {
                 let ev = match ev {
                     Ok(ev) => ev,
-                    Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => continue,
+                    Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => {
+                        // Events were missed. Samples are gone; crossings are sent from the list.
+                        if sub.crossings.is_some() {
+                            for c in t.crossings_since(sent_seq) {
+                                sent_seq = c.seq;
+                                if tx.send(WsMsg::Text(serde_json::to_string(&c).unwrap().into())).await.is_err() { break; }
+                            }
+                        }
+                        continue;
+                    }
                     Err(_) => break,
                 };
                 let text = match &ev {
-                    Outgoing::Crossing(c) if sub.crossings.is_some() => Some(serde_json::to_string(c).unwrap()),
+                    Outgoing::Crossing(c) if sub.crossings.is_some() && c.seq > sent_seq => {
+                        // Any that came before it and were not sent go first.
+                        let mut text = None;
+                        for m in t.crossings_since(sent_seq) {
+                            if m.seq >= c.seq { break; }
+                            sent_seq = m.seq;
+                            if tx.send(WsMsg::Text(serde_json::to_string(&m).unwrap().into())).await.is_err() { break; }
+                        }
+                        if c.seq > sent_seq { sent_seq = c.seq; text = Some(serde_json::to_string(c).unwrap()); }
+                        text
+                    }
                     Outgoing::Samples(s) => match &sub.samples {
                         Some(sel) if sel.seats.includes(s.seat) => {
                             let d = sel.decimate.max(1);

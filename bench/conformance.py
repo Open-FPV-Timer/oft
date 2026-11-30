@@ -44,7 +44,7 @@ NODE_STATUS = {
 STATUS = {
     "type": "status", "uptime_s": int, "time_us": int, "temp_c": (*NUM, None), "timer_temp_c": (*NUM, None), "dropped": int,
     "clock_err_us": (*NUM, None), "clock_synced": bool, "clock_source": str, "drift_ppm": (*NUM, None), "node_connected": bool,
-    "problems?": [str], "crash?": dict, "link": LINK, "nodes?": [NODE_STATUS], "seats": [SEAT_STATUS], "clients": int, "config_rev": int, "control": ({"id": int, "name": str}, None),
+    "problems?": [str], "crash?": dict, "load?": dict, "link": LINK, "nodes?": [NODE_STATUS], "seats": [SEAT_STATUS], "clients": int, "config_rev": int, "control": ({"id": int, "name": str}, None),
 }
 CONTROL = {"holder": OPT_INT, "claims": [{"id": int, "name": str, "holds": bool, "connected": bool}]}
 CROSSING = {"type": "crossing", "seq": int, "seat": int, "t_enter": int, "t_exit": int, "t_mid": int, "peak": int, "snr": int, "flags": [str]}

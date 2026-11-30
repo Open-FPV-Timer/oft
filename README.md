@@ -127,6 +127,25 @@ so both Timers have it and nothing was added to the spec. The planner is a block
 page with no page state, checked by `node bench/planner_test.mjs`; its channel tables
 (`SYSTEMS`) and weights (`PLAN`) are at the top of that block.
 
+## Load tests
+
+`bench/stress.mjs <timer>` loads a Timer with stream clients, page-like clients, short
+connections, held connections and reports what a referee saw meanwhile: reads that failed
+and how, drops and silences on every stream, samples and crossings left out, and the
+Timer's own counts before and after. It only reads. `bench/slow_stream.py <timer>` is one
+stream client that reads slowly or not at all, to check that crossings still arrive in
+order and that a dead client is closed. The RP2350 Timer's numbers are in its README
+("Load").
+
+```sh
+node bench/stress.mjs 192.168.1.50 --secs 60 --streams 2 --pages 1 --churn 3
+python3 bench/slow_stream.py 192.168.1.50 --bytes-per-s 3000
+```
+
+The page itself is kept light on the Timer: it asks for the signal only while the chart
+is on show, only for the seat on it, and not at all while another client holds control
+(until "Show the signal anyway" is pressed).
+
 ## Design rules
 
 - Timestamps are taken on the Node and mapped to the Timer clock; network latency never

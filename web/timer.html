@@ -168,6 +168,10 @@
 <div class="page" id="p-live">
 <section>
   <h3>Signal <select id="seat" aria-label="Seat"></select> <span id="c-info" class="small"></span><span class="spacer"></span><button class="btn ghost sm" id="pause">Pause</button></h3>
+  <div id="quiet" class="banner" hidden>
+    <span id="quiet-text"></span><span class="spacer"></span>
+    <button class="btn sm" id="quiet-show">Show the signal anyway</button>
+  </div>
   <canvas id="chart"></canvas>
   <div class="legend">
     <span><i style="border-color:var(--accent)"></i>signal</span>
@@ -690,6 +694,7 @@
 
   // ---------------------------------------------------------------- pages
   const PAGES = ["live", "dashboard", "setup", "channels", "network", "firmware", "diagnostics", "advanced"];
+  let page = "";            // the page on show
   function showPage() {
     let p = location.hash.slice(1);
     if (!PAGES.includes(p) || (p === "network" && $("nav-network").hidden) || (p === "advanced" && $("nav-advanced").hidden)) p = "live";
@@ -699,6 +704,7 @@
     window.scrollTo(0, 0);
     if (p === "dashboard") showDash();
     if (p === "channels") drawBand();
+    if (p !== page) { page = p; subscribe(); }
   }
   window.addEventListener("hashchange", showPage);
 
@@ -894,7 +900,7 @@
   $("hold").addEventListener("input", () => { draft.exit_hold_ms = $("hold").value === "" ? null : Number($("hold").value); setDirty(true); });
   $("minlap").addEventListener("input", () => { draft.min_lap_ms = $("minlap").value === "" ? null : Number($("minlap").value); setDirty(true); });
   $("window").addEventListener("input", () => { draft.pass_window_ms = $("window").value === "" ? 0 : Number($("window").value); setDirty(true); });
-  $("seat").addEventListener("change", () => { seat = Number($("seat").value); });
+  $("seat").addEventListener("change", () => { seat = Number($("seat").value); subscribe(); });
   $("reload").addEventListener("click", async () => { setDirty(false); try { await loadConfig(); note("Changes discarded."); } catch (e) { fail("Could not read settings: " + e.message); } });
 
   $("apply").addEventListener("click", async () => {
@@ -1267,6 +1273,7 @@
     }
     showControl();
     loadClaims();
+    subscribe();
   }
   // Hand control to a claim or to nobody. The Timer takes this from its own page only.
   async function post(body) {
@@ -1411,7 +1418,6 @@
   }
 
   const putConfig = (c) => json("/config", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(c) });
-  const subscribe = (decimate) => send({ type: "sub", crossings: { since: lastSeq }, samples: { seats: "all", decimate }, status: true });
   const SURVEY_SETTLE_MS = 900, SURVEY_LISTEN_MS = 6000;
 
   async function runSurvey() {
@@ -1428,7 +1434,7 @@
     bar.hidden = false; bar.value = 0;
     let error = null;
     try {
-      subscribe(1);
+      subscribe();
       for (let b = 0; b < batches.length && !surveying.stop; b++) {
         $("sv-state").textContent = `Listening on ${batches[b][0]} to ${batches[b][batches[b].length - 1]} MHz…`;
         const { nodes, ...rest } = orig;   // which Nodes are in use stays as it is
@@ -1449,7 +1455,7 @@
     let back = false;
     for (let k = 0; k < 4 && !back; k++) { try { await putConfig(orig); back = true; } catch { await sleep(700); } }
     surveying = null;
-    subscribe(5);
+    subscribe();
     traces = {};
     $("sv-go").textContent = "Survey the band…"; $("apply").disabled = false;
     bar.hidden = true;
@@ -1499,12 +1505,47 @@
 
   // ---------------------------------------------------------------- stream
   let ws = null, retry = 500;
+  // What this page asks the stream for. The signal is most of a stream's traffic, so it is
+  // asked for only while the chart is on show, and only for the seat on it: a page left
+  // open on another tab, or in the background, costs the Timer a status message a second.
+  // (A survey listens to every seat at full rate while it runs.)
+  let subbed = "";
+  let showAnyway = false;   // asked to see the signal though another client holds control
+  function subscribe() {
+    if (!ws || ws.readyState !== 1) return;
+    const m = { type: "sub", crossings: { since: lastSeq }, status: true };
+    // While another client holds control (race software, mid-race), this page stays out of
+    // the way: no signal unless the person here asks for it.
+    const quiet = !!control.holder && !control.key && !showAnyway;
+    $("quiet").hidden = !quiet;
+    if (quiet) $("quiet-text").textContent = `${control.holder.name} holds control, so this page is not asking the Timer for the signal.`;
+    if (surveying) m.samples = { seats: "all", decimate: 1 };
+    else if (page === "live" && !document.hidden && !quiet) m.samples = { seats: [seat], decimate: 5 };
+    const want = JSON.stringify(m.samples || null);
+    if (want !== subbed && m.samples && !surveying) backfill();
+    subbed = want;
+    ws.send(JSON.stringify(m));
+  }
+  // The chart's seat as far back as the chart shows, from the Timer's history: the page was
+  // not listening to it until now.
+  async function backfill() {
+    const s = seat, now = timerNow();
+    if (now == null || !caps()["samples.history"]) return;
+    try {
+      const h = await json(`/samples?seat=${s}&from=${Math.max(0, Math.round(now - WINDOW_US))}&to=${Math.round(now)}`);
+      const old = (h.p || []).map((p, k) => [h.t0 + k * h.dt_us, p]), live = traces[s] || [];
+      const first = live.length ? live[0][0] : Infinity;
+      traces[s] = old.filter((x) => x[0] < first).concat(live);
+    } catch { /* no history for it: the chart fills from now */ }
+  }
+  document.addEventListener("visibilitychange", subscribe);
+  $("quiet-show").addEventListener("click", () => { showAnyway = true; subscribe(); });
   function connect() {
     ws = new WebSocket((location.protocol === "https:" ? "wss://" : "ws://") + location.host + API + "/stream");
     ws.onopen = () => {
       retry = 500;
       conn("live", "ok");
-      ws.send(JSON.stringify({ type: "sub", crossings: { since: lastSeq }, samples: { seats: "all", decimate: 5 }, status: true }));
+      subscribe();
       // A page that held control when its stream dropped asks for that claim back.
       if (control.key) { resuming = true; send({ type: "control", claim: "Timer page", key: control.key }); }
       loadInfo().then(loadConfig).catch((e) => fail("Could not read the Timer: " + e.message));
@@ -1528,6 +1569,7 @@
       else if (m.type === "hello") { if (bootId && m.boot_id && m.boot_id !== bootId) loadInfo().catch(() => {}); }
     };
     ws.onclose = () => {
+      subbed = "";
       conn("disconnected, retrying", "bad");
       for (const id of ["h-node", "h-clock", "h-loss"]) $(id).hidden = true;
       setTimeout(connect, retry);
