@@ -1707,14 +1707,18 @@ async fn stream(State(AppState(t, fw)): State<AppState>, upgrade: ws::WebSocketU
 /// A reply gets 5 s to be written. It was 1 s, which is also the soonest the TCP stack sends
 /// a lost packet again: one lost packet then ended the reply in a reset.
 static CONFIG: picoserve::Config = picoserve::Config::new(picoserve::Timeouts {
-    // A connection that says nothing gets 2 s (it was 5): browsers open spare connections
+    // A connection that says nothing gets 1 s (it was 5): browsers open spare connections
     // and leave them idle, and each one holds a task.
-    start_read_request: embassy_time::Duration::from_secs(2),
+    start_read_request: embassy_time::Duration::from_secs(1),
     persistent_start_read_request: embassy_time::Duration::from_secs(2),
     read_request: embassy_time::Duration::from_secs(5),
     write: embassy_time::Duration::from_secs(5),
-})
-.keep_connection_alive();
+});
+// Not `.keep_connection_alive()`: every reply says `Connection: close`. A browser keeps up
+// to six connections to a host open between requests, and with the Timer's page on show
+// those six, its stream and the race software's stream were all eight tasks: the next
+// connection was refused (seen with Chromium on oft-f1f9, 2026-11-30). Closing costs a
+// client one connection per request, which on a LAN is a millisecond.
 
 /// A connection, closed our way. picoserve's own close waits for the TCP stack to wake it,
 /// which after an abort or a lost packet does not happen, so the task sat out the 1 s write

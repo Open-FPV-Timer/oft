@@ -304,8 +304,8 @@ Node on five seats (2026-11-30, firmware 0.2.1, `oft/bench/stress.mjs`):
 | Streams at once | 4; the fifth is closed with "too many streams are open" |
 | Short connections | 40 a second beside a full-rate stream: none failed, replies within 44 ms |
 | Four full-rate streams, 13 connections a second | No stream dropped, no sample left out, replies within 48 ms |
-| A connection that says nothing | Closed after 2 s |
-| A connection that stops between requests | Closed after 2 s |
+| A connection that says nothing | Closed after 1 s |
+| After a reply | The Timer closes the connection (`Connection: close`): one request each |
 | A peer that has gone without closing | Noticed after 10 s |
 | A stream client that stops reading | Closed after 4 s |
 | A stream client that reads slowly | Gets every crossing, in order, and as many samples as it can take |
@@ -333,6 +333,11 @@ What was wrong before 0.2.1, found with the load test:
   does, so the task sat out the 1 s write timeout. Four short connections a second, or one
   bare connect-and-close a second beside a few streams, left no task free, and new
   connections were refused. `web::Conn` closes by polling the socket's state instead.
+- **Connections were kept alive between requests.** A browser keeps up to six open to a
+  host, so the Timer's page in a real browser, its stream and the race software's stream
+  were all eight tasks, and the next connection was refused (Chromium on oft-f1f9: 6 to
+  13 % of a probe's reads, with the page open). Every reply now closes its connection, and
+  the page's 15 s refresh is one request, not eight.
 - **A reply had 1 s to be written**, which is also the soonest the TCP stack retransmits:
   one lost packet ended the reply in a reset, often after the `200`. Now 5 s.
 - **The W6300 driver** (`vendor/embassy-net-wiznet`, changes marked "OFT change") gave the
