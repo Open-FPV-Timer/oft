@@ -16,14 +16,18 @@ use serde::{Deserialize, Serialize};
 /// Connections served at once. A WebSocket holds one for as long as it is open, and a browser
 /// showing the Timer's page opens several more in a burst; when every task is busy a new
 /// connection is refused outright. Four was too few for the page plus one other client.
+///
+/// Each one costs 20.7 KB of static RAM, and that comes out of the stack: 186 KB with eight,
+/// of which the running Timer has been seen to use 98 KB (`load.stack_free` in `/status`).
+/// Twelve would leave 103 KB. Raise it only with that gauge in view.
 pub const WEB_TASK_POOL_SIZE: usize = 8;
 
 /// Capacity of a JSON body built in place. Every connection task holds several of these, so
 /// it is kept to what the ordinary replies need.
 const BODY: usize = 1280;
 /// Capacity for the two bodies that grow with the number of Nodes: `info` (the WebSocket
-/// `hello`) and `status`. Eight seats and four Nodes come to about 2.4 KiB.
-const BIG: usize = 2560;
+/// `hello`) and `status`. Eight seats and four Nodes come to about 2.7 KiB.
+const BIG: usize = 3072;
 
 #[derive(Clone, Copy)]
 pub struct AppState(pub &'static Timer, pub &'static Fw);
@@ -132,6 +136,8 @@ struct StatusJson {
     config_rev: u32,
     /// The claim that holds control.
     control: Option<HolderJson>,
+    /// How hard the Timer is working (README, "Load").
+    load: crate::load::LoadJson,
 }
 
 #[derive(Serialize)]
@@ -547,6 +553,7 @@ fn status_json(t: &Timer) -> StatusJson {
             clients: WS_CLIENTS.load(portable_atomic::Ordering::Relaxed),
             config_rev: i.config_rev,
             control: i.control.holder().map(|h| HolderJson { id: h.id, name: String::try_from(h.name.as_str()).unwrap_or_default() }),
+            load: crate::load::json(),
         }
     })
 }
@@ -1060,6 +1067,24 @@ fn one() -> u32 {
     1
 }
 
+/// The seats a `sub` message asks samples for, as a bit per seat: `"seats":[0,2]`, or every
+/// seat for `"all"` or no `seats` at all. Read from the text, since the JSON reader here
+/// cannot take a field that is either a string or a list.
+fn seat_mask(sub: &str) -> u8 {
+    let Some(at) = sub.find("\"seats\"") else { return 0xFF };
+    let rest = sub[at + 7..].trim_start().strip_prefix(':').unwrap_or("").trim_start();
+    let Some(list) = rest.strip_prefix('[') else { return 0xFF };
+    let mut mask = 0u8;
+    for n in list.split(']').next().unwrap_or("").split(',') {
+        if let Ok(n) = n.trim().parse::<u8>() {
+            if (n as usize) < MAX_SEATS {
+                mask |= 1 << n;
+            }
+        }
+    }
+    mask
+}
+
 struct Stream(&'static Timer, &'static Fw);
 
 /// WebSocket streams open now (`clients` in `/status`).
@@ -1079,6 +1104,23 @@ impl Drop for ClientCount {
     }
 }
 
+/// How long one message may wait for a client to take it. A client that reads nothing for
+/// this long is dropped, so that it does not hold a connection and a stream for good.
+const STREAM_SEND_LIMIT: embassy_time::Duration = embassy_time::Duration::from_secs(4);
+
+/// Send one text message on a stream; a client that does not take it in time ends the stream.
+macro_rules! send {
+    ($tx:expr, $text:expr) => {
+        match embassy_time::with_timeout(STREAM_SEND_LIMIT, $tx.send_text($text)).await {
+            Ok(r) => r?,
+            Err(_) => {
+                crate::load::STREAM_STALLED.fetch_add(1, portable_atomic::Ordering::Relaxed);
+                return Ok(());
+            }
+        }
+    };
+}
+
 impl ws::WebSocketCallback for Stream {
     async fn run<R: picoserve::io::Read, W: picoserve::io::Write<Error = R::Error>>(self, mut rx: ws::SocketRx<R>, mut tx: ws::SocketTx<W>) -> Result<(), W::Error> {
         let t = self.0;
@@ -1086,8 +1128,10 @@ impl ws::WebSocketCallback for Stream {
         // One event subscription per stream; with all of them taken, say so and go.
         let Ok(mut sub) = t.events.subscriber() else { return tx.close(Some((1013, "too many streams are open"))).await };
         let mut claim = StreamClaim(t, None);
-        let mut want_crossings = false;
+        // The last crossing this stream was sent, once it has asked for crossings.
+        let mut sent_seq: Option<u64> = None;
         let mut want_samples: Option<SubSamples> = None;
+        let mut want_seats = 0xFFu8;
         let mut want_status = false;
         let mut decim: [u32; MAX_SEATS] = [0; MAX_SEATS];
         let mut in_buf = [0u8; 512];
@@ -1096,28 +1140,36 @@ impl ws::WebSocketCallback for Stream {
         let mut big: String<BIG> = String::new();
 
         info_json(t, self.1.self_update(), true, &mut big);
-        tx.send_text(big.as_str()).await?;
+        send!(tx, big.as_str());
         control_msg(t, claim.1, &mut body);
-        tx.send_text(body.as_str()).await?;
+        send!(tx, body.as_str());
 
         let close = loop {
-            match rx.next_message(&mut in_buf, sub.next_message_pure()).await? {
+            // Crossings are sent from the Timer's list by sequence number, not from the event:
+            // a stream that fell behind and missed events still gets every crossing, in order.
+            // A few at a time, so that a client far behind is still listened to in between
+            // (every event, and the status tick each second, brings the loop back here).
+            if let Some(last) = sent_seq {
+                let items: Vec<(u64, oft_core::Crossing), 8> = t.with(|i| i.crossings.iter().filter(|(s, _)| *s > last).take(8).copied().collect());
+                for (seq, c) in items {
+                    let mut buf = [0u8; 256];
+                    if let Ok(n) = serde_json_core::to_slice(&crossing_json(seq, &c), &mut buf) {
+                        send!(tx, core::str::from_utf8(&buf[..n]).unwrap_or("{}"));
+                    }
+                    sent_seq = Some(seq);
+                }
+            }
+            match rx.next_message(&mut in_buf, sub.next_message()).await? {
                 picoserve::futures::Either::First(Ok(ws::Message::Text(txt))) => {
                     match serde_json_core::from_str::<SubMsg>(txt) {
                         Ok((m, _)) if m.kind == "sub" => {
-                            if let Some(since) = m.crossings.and_then(|c| c.since) {
-                                let items: Vec<(u64, oft_core::Crossing), 16> = t.with(|i| i.crossings.iter().filter(|(s, _)| *s > since).take(16).copied().collect());
-                                for (seq, c) in items {
-                                    let mut buf = [0u8; 256];
-                                    if let Ok(n) = serde_json_core::to_slice(&crossing_json(seq, &c), &mut buf) {
-                                        tx.send_text(core::str::from_utf8(&buf[..n]).unwrap_or("{}")).await?;
-                                    }
-                                }
-                            }
-                            want_crossings = m.crossings.is_some();
+                            // From `since` if given (what the Timer still holds of it is
+                            // sent at the top of the loop), otherwise from now on.
+                            sent_seq = m.crossings.map(|c| c.since.unwrap_or_else(|| t.with(|i| i.next_seq - 1)));
                             want_samples = m.samples;
+                            want_seats = seat_mask(txt);
                             want_status = m.status;
-                            tx.send_text("{\"type\":\"ack\",\"for\":\"sub\"}").await?;
+                            send!(tx, "{\"type\":\"ack\",\"for\":\"sub\"}");
                         }
                         // Every stream, this one included, hears the outcome as an event.
                         Ok((m, _)) if m.kind == "control" && m.release => {
@@ -1132,32 +1184,34 @@ impl ws::WebSocketCallback for Stream {
                                     claim.1 = Some(mine);
                                     control_changed(t);
                                 }
-                                Err(_) => tx.send_text("{\"type\":\"error\",\"code\":\"control_full\",\"msg\":\"this Timer has no room for another claim\"}").await?,
+                                Err(_) => send!(tx, "{\"type\":\"error\",\"code\":\"control_full\",\"msg\":\"this Timer has no room for another claim\"}"),
                             },
-                            None => tx.send_text("{\"type\":\"error\",\"code\":\"bad_control\",\"msg\":\"expected claim or release\"}").await?,
+                            None => send!(tx, "{\"type\":\"error\",\"code\":\"bad_control\",\"msg\":\"expected claim or release\"}"),
                         },
                         Ok((m, _)) if m.kind == "ping" => {
                             body.clear();
                             let _ = write!(body, "{{\"type\":\"pong\",\"time_us\":{}}}", crate::state::now_us());
-                            tx.send_text(body.as_str()).await?;
+                            send!(tx, body.as_str());
                         }
-                        Ok(_) => tx.send_text("{\"type\":\"error\",\"code\":\"unknown_type\"}").await?,
-                        Err(_) => tx.send_text("{\"type\":\"error\",\"code\":\"bad_json\"}").await?,
+                        Ok(_) => send!(tx, "{\"type\":\"error\",\"code\":\"unknown_type\"}"),
+                        Err(_) => send!(tx, "{\"type\":\"error\",\"code\":\"bad_json\"}"),
                     }
                 }
                 picoserve::futures::Either::First(Ok(ws::Message::Close(_))) => break None,
                 picoserve::futures::Either::First(Ok(ws::Message::Ping(d))) => tx.send_pong(d).await?,
                 picoserve::futures::Either::First(Ok(_)) => {}
                 picoserve::futures::Either::First(Err(e)) => break Some((e.code(), "websocket error")),
-                picoserve::futures::Either::Second(ev) => match ev {
-                    Event::Crossing { seq, c } if want_crossings => {
-                        let mut buf = [0u8; 256];
-                        if let Ok(n) = serde_json_core::to_slice(&crossing_json(seq, &c), &mut buf) {
-                            tx.send_text(core::str::from_utf8(&buf[..n]).unwrap_or("{}")).await?;
-                        }
-                    }
+                picoserve::futures::Either::Second(embassy_sync::pubsub::WaitResult::Lagged(n)) => {
+                    crate::load::STREAM_MISSED.fetch_add(n as u32, portable_atomic::Ordering::Relaxed);
+                }
+                picoserve::futures::Either::Second(embassy_sync::pubsub::WaitResult::Message(ev)) => match ev {
+                    // Sent at the top of the loop.
+                    Event::Crossing => {}
                     Event::Samples { seat, t0, dt_us, n, p, nf } => {
                         let Some(sel) = want_samples else { continue };
+                        if want_seats & (1 << (seat as usize % MAX_SEATS)) == 0 {
+                            continue;
+                        }
                         let d = sel.decimate.max(1);
                         let idx = seat as usize % MAX_SEATS;
                         body.clear();
@@ -1179,12 +1233,12 @@ impl ws::WebSocketCallback for Stream {
                         }
                         if let Some(t0) = first_t {
                             let _ = write!(body, "{{\"type\":\"samples\",\"seat\":{},\"t0\":{},\"dt_us\":{},\"p\":[{}],\"nf\":{}}}", seat, t0, dt_us as u32 * d, inner, nf);
-                            tx.send_text(body.as_str()).await?;
+                            send!(tx, body.as_str());
                         }
                     }
                     Event::Control => {
                         control_msg(t, claim.1, &mut body);
-                        tx.send_text(body.as_str()).await?;
+                        send!(tx, body.as_str());
                     }
                     Event::Status if want_status => {
                         // Safety: `to_slice` writes valid UTF-8, and `n` is how much of it.
@@ -1193,7 +1247,7 @@ impl ws::WebSocketCallback for Stream {
                         let n = serde_json_core::to_slice(&status_json(t), buf).unwrap_or(0);
                         buf.truncate(n);
                         if n > 0 {
-                            tx.send_text(big.as_str()).await?;
+                            send!(tx, big.as_str());
                         }
                     }
                     _ => {}
@@ -1650,11 +1704,77 @@ async fn stream(State(AppState(t, fw)): State<AppState>, upgrade: ws::WebSocketU
 
 // ------------------------------------------------------------------ server
 
-static CONFIG: picoserve::Config = picoserve::Config::const_default().keep_connection_alive();
+/// A reply gets 5 s to be written. It was 1 s, which is also the soonest the TCP stack sends
+/// a lost packet again: one lost packet then ended the reply in a reset.
+static CONFIG: picoserve::Config = picoserve::Config::new(picoserve::Timeouts {
+    // A connection that says nothing gets 2 s (it was 5): browsers open spare connections
+    // and leave them idle, and each one holds a task.
+    start_read_request: embassy_time::Duration::from_secs(2),
+    persistent_start_read_request: embassy_time::Duration::from_secs(2),
+    read_request: embassy_time::Duration::from_secs(5),
+    write: embassy_time::Duration::from_secs(5),
+})
+.keep_connection_alive();
 
-/// One HTTP connection at a time per task; `WEB_TASK_POOL_SIZE` tasks run.
+/// A connection, closed our way. picoserve's own close waits for the TCP stack to wake it,
+/// which after an abort or a lost packet does not happen, so the task sat out the 1 s write
+/// timeout before it could take the next connection: four short connections a second were
+/// enough to leave none free (seen 2026-11-30 as refused connections). Here the socket's
+/// state is polled, with short limits.
+struct Conn<'s>(embassy_net::tcp::TcpSocket<'s>);
+
+/// How long a close waits for the peer once everything sent has been acknowledged.
+const CLOSE_WAIT: embassy_time::Duration = embassy_time::Duration::from_millis(300);
+/// How long a close waits while reply data is still not acknowledged.
+const CLOSE_DATA_WAIT: embassy_time::Duration = embassy_time::Duration::from_secs(5);
+
+impl<'s> picoserve::io::Socket<picoserve::EmbassyRuntime> for Conn<'s> {
+    type Error = embassy_net::tcp::Error;
+    type ReadHalf<'a>
+        = embassy_net::tcp::TcpReader<'a>
+    where
+        's: 'a;
+    type WriteHalf<'a>
+        = embassy_net::tcp::TcpWriter<'a>
+    where
+        's: 'a;
+
+    fn split(&mut self) -> (Self::ReadHalf<'_>, Self::WriteHalf<'_>) {
+        self.0.split()
+    }
+
+    async fn abort<T: picoserve::Timer<picoserve::EmbassyRuntime>>(mut self, _: &picoserve::Timeouts, _: &T) -> Result<(), picoserve::Error<Self::Error>> {
+        embassy_net::tcp::TcpSocket::abort(&mut self.0);
+        // Long enough for the reset to leave; the socket goes either way.
+        embassy_time::Timer::after_millis(20).await;
+        Ok(())
+    }
+
+    async fn shutdown<T: picoserve::Timer<picoserve::EmbassyRuntime>>(mut self, _: &picoserve::Timeouts, _: &T) -> Result<(), picoserve::Error<Self::Error>> {
+        use embassy_net::tcp::State;
+        self.0.close();
+        let start = embassy_time::Instant::now();
+        loop {
+            match self.0.state() {
+                // Our close is on its way or acknowledged, the peer's has not come yet.
+                State::FinWait1 | State::FinWait2 | State::Closing | State::LastAck | State::Established | State::CloseWait => {}
+                _ => break,
+            }
+            let limit = if self.0.send_queue() > 0 { CLOSE_DATA_WAIT } else { CLOSE_WAIT };
+            if start.elapsed() > limit {
+                embassy_net::tcp::TcpSocket::abort(&mut self.0);
+                embassy_time::Timer::after_millis(20).await;
+                break;
+            }
+            embassy_time::Timer::after_millis(2).await;
+        }
+        Ok(())
+    }
+}
+
+/// One connection at a time per task; `WEB_TASK_POOL_SIZE` tasks run.
 #[embassy_executor::task(pool_size = WEB_TASK_POOL_SIZE)]
-pub async fn web_task(task_id: usize, stack: Stack<'static>, timer: &'static Timer, fw: &'static Fw) -> ! {
+pub async fn web_task(_task_id: usize, stack: Stack<'static>, timer: &'static Timer, fw: &'static Fw) -> ! {
     let app = picoserve::Router::new()
         // The built-in diagnostics page: the same file every Timer host serves.
         .route("/", get_service(picoserve::response::File::html(include_str!("../../oft/web/timer.html"))))
@@ -1678,7 +1798,23 @@ pub async fn web_task(task_id: usize, stack: Stack<'static>, timer: &'static Tim
     let mut tcp_rx = [0u8; 1024];
     let mut tcp_tx = [0u8; 2048];
     let mut http = [0u8; 2048];
-    picoserve::Server::new(&app, &CONFIG, &mut http).listen_and_serve(task_id, stack, OFT_PORT, &mut tcp_rx, &mut tcp_tx).await.into_never()
+    loop {
+        let mut socket = embassy_net::tcp::TcpSocket::new(stack, &mut tcp_rx, &mut tcp_tx);
+        if socket.accept(OFT_PORT).await.is_err() {
+            continue;
+        }
+        // A peer that has gone without saying so is noticed in 10 s (it was 45 s), so a dead
+        // connection does not keep its task, or its stream, for long.
+        socket.set_keep_alive(Some(embassy_time::Duration::from_secs(3)));
+        socket.set_timeout(Some(embassy_time::Duration::from_secs(10)));
+        // Send what there is at once: with Nagle's rule a stream of small messages waits for
+        // each acknowledgement, and a peer that delays those (Windows, 200 ms) stalls it.
+        socket.set_nagle_enabled(false);
+        let _counted = crate::load::Conn::new();
+        if picoserve::Server::new(&app, &CONFIG, &mut http).serve(Conn(socket)).await.is_err() {
+            crate::load::FAILED.fetch_add(1, portable_atomic::Ordering::Relaxed);
+        }
+    }
 }
 
 /// Read the RP2350's die temperature every two seconds (average of 8 conversions). The

@@ -293,6 +293,60 @@ pid.codes test pair (1209:0001): get real ones before boards go to other people.
 - `fw.rs`: firmware update over Ethernet on the boot ROM's A/B partitions: `POST /oft/v1/fw/timer`,
   the trial after an update, the `fw.update` capability (`self`).
 
+## Load
+
+What the Timer can carry, and how to see how close it is. Measured on oft-a867 with one C5
+Node on five seats (2026-11-30, firmware 0.2.1, `oft/bench/stress.mjs`):
+
+| | |
+|---|---|
+| Connections at once | 8 (`WEB_TASK_POOL_SIZE`); the ninth is refused. A stream holds one for as long as it is open |
+| Streams at once | 4; the fifth is closed with "too many streams are open" |
+| Short connections | 40 a second beside a full-rate stream: none failed, replies within 44 ms |
+| Four full-rate streams, 13 connections a second | No stream dropped, no sample left out, replies within 48 ms |
+| A connection that says nothing | Closed after 2 s |
+| A connection that stops between requests | Closed after 2 s |
+| A peer that has gone without closing | Noticed after 10 s |
+| A stream client that stops reading | Closed after 4 s |
+| A stream client that reads slowly | Gets every crossing, in order, and as many samples as it can take |
+
+`/status` (and the stream's `status`) carries `load`, counts since the start unless said:
+
+| Field | Meaning |
+|---|---|
+| `conns`, `conns_peak`, `conns_max` | Connections now, the most at once, and the limit |
+| `accepted`, `failed` | Connections taken, and those that ended in an error (a reply not delivered, a peer gone) |
+| `stream_missed` | Events streams did not get because they read too slowly. Crossings are not among them: they are sent from the Timer's list |
+| `stream_stalled` | Streams closed because the client stopped reading |
+| `late_us`, `late_max_us` | How late a 2 ms tick has fired, worst of the last 10 s and since the start: time one task kept the others waiting. 5 to 10 ms under load is usual; a firmware update shows about 17 ms |
+| `stack_free`, `stack_boot_free`, `stack_size` | Bytes of stack never used while running, the least there was during start-up, and all there is. Running has been seen to leave 85 KB of 186 KB |
+| `eth_rx`, `eth_tx` | Ethernet frames read from and written to the W6300 |
+| `eth_rx_bad` | Times the chip's receive buffer was found out of step and emptied |
+| `eth_tx_slow` | Times a frame waited for the chip's transmit buffer, or the chip did not report it sent |
+
+`load` is this Timer's own, like `crash`: race software must not depend on it.
+
+What was wrong before 0.2.1, found with the load test:
+
+- **A finished connection kept its task for a second.** picoserve's close waits for the
+  TCP stack to wake it, and after an abort or with the peer's close still to come nothing
+  does, so the task sat out the 1 s write timeout. Four short connections a second, or one
+  bare connect-and-close a second beside a few streams, left no task free, and new
+  connections were refused. `web::Conn` closes by polling the socket's state instead.
+- **A reply had 1 s to be written**, which is also the soonest the TCP stack retransmits:
+  one lost packet ended the reply in a reset, often after the `200`. Now 5 s.
+- **The W6300 driver** (`vendor/embassy-net-wiznet`, changes marked "OFT change") gave the
+  chip 4 KB of its 32 KB receive and transmit buffers, started a send without waiting for
+  the one before (the datasheet requires `SENDOK` first), and would panic on a frame
+  length that made no sense. The MAC filter stays off, as upstream has it.
+- **Crossings shared a 32-deep queue with samples**, so a stream that fell behind lost
+  them with the rest. They are now sent from the list by sequence number.
+- **The Timer's state (97 KB) was built on the stack and moved**, twice over, at start-up:
+  3.8 KB of 186 KB was left. Its two big parts now live in statics of their own.
+
+Not explained: the request tasks' `poll` functions have stack frames of about 30 KB each
+and nest (the running Timer goes 100 KB deep). It is why the connection limit stays at 8.
+
 ## Not yet
 
 - **A watchdog in normal running.** A hang (the tasks stop, no panic) still leaves the
@@ -313,8 +367,12 @@ pid.codes test pair (1209:0001): get real ones before boards go to other people.
   in its bootloader for another attempt, but power lost in that state needs a hand on the
   Node (BOOT and RESET, then upload again, or its USB port). The Node should describe its
   own flash layout to the Timer, so the Timer does not have to know it per chip.
-- The web server refused one connection during a burst of requests (2026-11-27) and
-  carried on; not looked into.
+- **A Timer on a busier network.** The load test ran with one client machine on a quiet
+  switch. With the MAC filter off the W6300 takes every broadcast on the network; three
+  Timers, a WAP and a race laptop on Windows (which acknowledges later than Linux) have not
+  been measured.
+- **Smaller request tasks.** Each costs 20.7 KB of RAM and the deep `poll` frames; finding
+  out what makes the futures that large would allow more connections.
 - Status LED.
 - Renaming the Timer. Today `/info` says "OFT Timer" for every Timer, and the id
   (`oft-a867`) comes from the chip. A name set from the page and the USB console, saved

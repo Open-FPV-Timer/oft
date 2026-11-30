@@ -242,12 +242,14 @@ pub struct Inner {
     /// pins (`crash.rs`).
     pub crash: Option<crate::crash::Crash>,
     /// Clocks, detectors and the seat schedule for every Node.
-    pub hosts: Hosts<MAX_NODES>,
+    /// Kept outside this struct, with `traces`: the two are 90 KB between them, and a struct
+    /// that holds them is built on the stack and moved, which the stack has no room for.
+    pub hosts: &'static mut Hosts<MAX_NODES>,
     pub nodes: [NodeState; MAX_NODES],
     pub config: Config,
     pub crossings: Deque<(u64, Crossing), CROSSING_REPLAY>,
     pub next_seq: u64,
-    pub traces: [Option<Trace>; MAX_SEATS],
+    pub traces: &'static mut [Option<Trace>; MAX_SEATS],
     /// The RP2350's own die temperature, 0.1 °C.
     pub timer_temp_dc: Option<i16>,
     pub wire_test: WireTest,
@@ -345,7 +347,9 @@ pub struct Timer {
 /// What WebSocket clients receive. Small and `Copy`: the channel clones it per subscriber.
 #[derive(Clone, Copy, Debug)]
 pub enum Event {
-    Crossing { seq: u64, c: Crossing },
+    /// A crossing was added to the list. Streams send from the list, so one that misses
+    /// this event still sends the crossing.
+    Crossing,
     /// A full-rate batch from the Node, already on the Timer clock.
     Samples { seat: u8, t0: u64, dt_us: u16, n: u8, p: [i16; 32], nf: i16 },
     Status,
@@ -355,9 +359,12 @@ pub enum Event {
 
 impl Timer {
     pub fn new(boot_id: u32, mac: [u8; 6], saved: Saved, net_boot: NetConfig, net_recovery: bool) -> Self {
+        // Zeroed statics, filled where they stand.
+        static TRACES: static_cell::ConstStaticCell<[Option<Trace>; MAX_SEATS]> = static_cell::ConstStaticCell::new([const { None }; MAX_SEATS]);
+        static HOSTS: static_cell::StaticCell<Hosts<MAX_NODES>> = static_cell::StaticCell::new();
         let config = saved.config.unwrap_or_default();
-        let mut hosts = Hosts::new(config.detect());
-        config.apply_detection(&mut hosts);
+        let hosts = HOSTS.init_with(|| Hosts::new(config.detect()));
+        config.apply_detection(hosts);
         // No Node is up yet: seats are handed out as the Nodes report in.
         hosts.set_seats(config.enabled_seats().map(|s| (s.seat, s.freq_mhz)));
         Self {
@@ -368,7 +375,7 @@ impl Timer {
                 config,
                 crossings: Deque::new(),
                 next_seq: 1,
-                traces: [const { None }; MAX_SEATS],
+                traces: TRACES.take(),
                 timer_temp_dc: None,
                 wire_test: WireTest::default(),
                 node_flash: NodeFlash::default(),

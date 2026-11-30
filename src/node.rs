@@ -346,7 +346,7 @@ pub async fn node_rx_task(timer: &'static Timer, n: usize, mut rx: LinkRx) {
                             crossings.pop_front();
                         }
                         let _ = crossings.push_back((seq, c));
-                        let _ = out.push(Event::Crossing { seq, c });
+                        let _ = out.push(Event::Crossing);
                     }
                     HostEvent::Status(s) => {
                         // i16::MIN = the Node has no reading; 0 = Node firmware before it had a sensor.

@@ -10,6 +10,7 @@
 
 mod board;
 mod fw;
+mod load;
 mod mdns;
 mod netdev;
 mod node;
@@ -139,6 +140,7 @@ fn node2_uart(uart: Peri<'static, UART0>, pins: board::NodePins, tx_buf: &'stati
 
 #[embassy_executor::main]
 async fn main(spawner: Spawner) {
+    load::paint_stack();
     let p = embassy_rp::init(Default::default());
 
     // Which firmware slot this is, and whether the boot ROM started it on trial after an update.
@@ -164,7 +166,11 @@ async fn main(spawner: Spawner) {
     let net_recovery = jumper && saved.net != state::NetConfig::Dhcp;
     let net_boot = if net_recovery { state::NetConfig::Dhcp } else { saved.net };
     drop(recovery_pin);
-    let timer: &'static Timer = TIMER.init(Timer::new(seed() as u32, mac, saved, net_boot, net_recovery));
+    // The Timer's two big parts (90 KB) live in statics of their own (`Timer::new`): built
+    // inside it, they went onto the stack twice over at start-up, to within 4 KB of its end
+    // (measured 2026-11-30 with `load.stack_boot_free`).
+    let boot_seed = seed() as u32;
+    let timer: &'static Timer = TIMER.init_with(|| Timer::new(boot_seed, mac, saved, net_boot, net_recovery));
 
     // --- Nodes: the shared EN/BOOT lines and one serial link each, on the saved pins
     // (checked when they were saved and again when read back; `settings::load` falls back
@@ -252,6 +258,7 @@ async fn main(spawner: Spawner) {
 
     // --- OFT Protocol.
     spawner.spawn(web::status_tick_task(timer).unwrap());
+    spawner.spawn(load::late_task().unwrap());
     spawner.spawn(web::net_watch_task(timer, stack).unwrap());
     spawner.spawn(mdns::mdns_task(timer, stack).unwrap());
     let adc = embassy_rp::adc::Adc::new(p.ADC, Irqs, Default::default());
@@ -262,6 +269,8 @@ async fn main(spawner: Spawner) {
     spawner.spawn(fw::fw_task(fw, stack).unwrap());
     #[cfg(feature = "usb-console")]
     usb::start(spawner, p.USB, timer, fw);
+
+    load::boot_done();
 
     // Keep `main` alive doing nothing; the DMA channel handles are owned by the SPI.
     let _ = stack;
