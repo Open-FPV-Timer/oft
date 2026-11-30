@@ -14,7 +14,7 @@ Notes from 2026-11-08 on building better and cheaper FPV timer hardware for Grid
 - [hbom-b1-single-pilot.md](hbom-b1-single-pilot.md): parts bought and still needed for the
   first single-pilot gate timer (B1), plus wiring.
 
-**Code:** sibling repos `oft` (Rust workspace: core, sim, oftd), `oft-timer-rp2350` (B1 Timer firmware), `oft-node-c5` (C5 Node firmware, widscan58 fork) and `rh-oft` (RotorHazard plugin).
+**Code:** in this repo: `crates/` (shared Rust code), `timers/oftd` (Linux Timer), `timers/rp2350` (B1 Timer firmware), `nodes/c5` (C5 Node firmware, widscan58 fork) and `nodes/stm32`. The RotorHazard plugin is the `rh-oft` repo.
 
 **Current lean:** ESP32-C5 receivers, wired Ethernet with PoE. Reference firmware on the GPL
 esp-sdr / widscan58 base, which can be combined with Grid's AGPL. The node detects and
@@ -40,7 +40,7 @@ OFT started from reading other people's open work. These projects shaped it:
   idea. FPVGate is licensed CC BY-NC-SA 4.0, so OFT takes the idea and its published
   measurements, not its code.
 - **[widscan58](https://github.com/CapnBry/widscan58)** by CapnBry (GPL-3.0-or-later). The
-  OFT Node firmware ([oft-node-c5](https://github.com/Open-FPV-Timer/oft-node-c5)) is a fork
+  OFT Node firmware ([nodes/c5](../nodes/c5)) is a fork
   of it: the scanner, tuning, level measurement and web flasher are widscan58's, and OFT
   adds a mode that streams levels to a Timer.
 - **[esp-sdr](https://github.com/ESPARGOS/esp-sdr)** and

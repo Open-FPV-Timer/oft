@@ -12,8 +12,8 @@ test = false
 bench = false
 
 [dependencies]
-oft-core = { path = "../oft/crates/oft-core" }
-oft-nodelink = { path = "../oft/crates/oft-nodelink" }
+oft-core = { path = "../../crates/oft-core" }
+oft-nodelink = { path = "../../crates/oft-nodelink" }
 oft-fwimage = { path = "fwimage" }
 
 embassy-executor = { version = "0.10.0", features = ["platform-cortex-m", "executor-thread"] }

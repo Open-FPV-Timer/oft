@@ -1781,7 +1781,7 @@ impl<'s> picoserve::io::Socket<picoserve::EmbassyRuntime> for Conn<'s> {
 pub async fn web_task(_task_id: usize, stack: Stack<'static>, timer: &'static Timer, fw: &'static Fw) -> ! {
     let app = picoserve::Router::new()
         // The built-in diagnostics page: the same file every Timer host serves.
-        .route("/", get_service(picoserve::response::File::html(include_str!("../../oft/web/timer.html"))))
+        .route("/", get_service(picoserve::response::File::html(include_str!("../../../web/timer.html"))))
         .route("/oft/v1/info", get(info))
         .route("/oft/v1/status", get(status))
         .route("/oft/v1/time", get(time))

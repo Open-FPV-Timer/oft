@@ -1,7 +1,7 @@
 # oft-node-c5 — OFT Node firmware for the XIAO ESP32-C5
 
-A fork of [widscan58](https://github.com/CapnBry/widscan58) (GPL-3.0-or-later; upstream is the
-`upstream` remote) that adds an **OFT Node mode**: the C5 streams per-seat signal levels to an
+A fork of [widscan58](https://github.com/CapnBry/widscan58) (GPL-3.0-or-later; the files are left where
+upstream has them, and the repo's README says how to merge its changes) that adds an **OFT Node mode**: the C5 streams per-seat signal levels to an
 OFT Timer over the host UART using the Node link (oft-spec §5). Detection runs on the Timer.
 Upstream's scanner, RotorHazard mode and monitor mode are unchanged and still work.
 

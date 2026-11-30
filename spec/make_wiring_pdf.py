@@ -285,8 +285,8 @@ def page2(c):
     ):
         y = para(c, t, x, y - 5, w)
 
-    para(c, "Sources: oft-timer-rp2350/src/board.rs and main.rs; oft-node-c5/firmware/src/proto/oft.h; "
-            "oft-spec/hbom-b1-single-pilot.md; Waveshare RP2350-POE-ETH pinout drawing and schematic; "
+    para(c, "Sources: timers/rp2350/src/board.rs and main.rs; nodes/c5/firmware/src/proto/oft.h; "
+            "spec/hbom-b1-single-pilot.md; Waveshare RP2350-POE-ETH pinout drawing and schematic; "
             "Seeed XIAO ESP32-C5 front and back pinout drawings.", 36, 58, W - 72, small)
     c.showPage()
 

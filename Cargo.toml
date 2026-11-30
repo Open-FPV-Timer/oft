@@ -1,6 +1,8 @@
 [workspace]
 resolver = "2"
-members = ["crates/oft-nodelink", "crates/oft-esprom", "crates/oft-core", "crates/oft-sim", "crates/oftd"]
+members = ["crates/oft-nodelink", "crates/oft-esprom", "crates/oft-core", "crates/oft-sim", "timers/oftd"]
+# Firmware for other targets: each is its own package with its own lock file and build target.
+exclude = ["timers/rp2350", "nodes/stm32"]
 
 [workspace.package]
 version = "0.2.0"

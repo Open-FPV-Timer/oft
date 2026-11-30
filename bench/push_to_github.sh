@@ -8,16 +8,12 @@ ORG="${1:-Open-FPV-Timer}"
 ROOT="$(dirname "$(dirname "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)")")"
 
 declare -A DESC=(
-    [oft]="Open FPV Timer: core library, oftd host daemon, simulator and bench tools"
-    [oft-spec]="Open FPV Timer specification and build notes"
-    [oft-timer-rp2350]="Open FPV Timer firmware for the RP2350 (Waveshare RP2350-POE-ETH)"
-    [oft-node-c5]="Open FPV Timer Node firmware for the ESP32-C5, based on widscan58"
-    [oft-node-stm32]="Open FPV Timer Node firmware for RotorHazard-style STM32 timers with RX5808 receivers"
+    [oft]="Open FPV Timer: spec, shared code, Timer and Node firmware, bench tools"
     [oft-hardware]="Open FPV Timer carrier boards and cases"
     [rh-oft]="RotorHazard plugin for Open FPV Timer"
 )
 
-for r in oft oft-spec oft-timer-rp2350 oft-node-c5 oft-node-stm32 oft-hardware rh-oft; do
+for r in oft oft-hardware rh-oft; do
     echo "== $r"
     gh repo view "$ORG/$r" >/dev/null 2>&1 ||
         gh repo create "$ORG/$r" --private --description "${DESC[$r]}"

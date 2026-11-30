@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""Stage the ESP-IDF build of the OFT Node firmware (oft-node-c5/firmware/build-c5) for the
+"""Stage the ESP-IDF build of the OFT Node firmware (nodes/c5/firmware/build-c5) for the
 Node web UI's flasher: copies the three images and writes manifest.json in the format
-oft-node-c5/web/src/serial/flasher.ts reads (ESP Web Tools' manifest plus size and sha256).
+nodes/c5/web/src/serial/flasher.ts reads (ESP Web Tools' manifest plus size and sha256).
 
     bench/stage_node_firmware.py <out dir>
 """
@@ -12,7 +12,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parent.parent.parent / "oft-node-c5"
+ROOT = Path(__file__).resolve().parent.parent / "nodes" / "c5"
 BUILD = ROOT / "firmware" / "build-c5"
 # flasher_args.json section -> name in the staged directory
 PARTS = {"bootloader": "bootloader.bin", "partition-table": "partitions.bin", "app": "firmware.bin"}

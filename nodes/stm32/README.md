@@ -1,7 +1,7 @@
 # oft-node-stm32: OFT Node firmware for RotorHazard-style STM32 timers
 
-Turns the STM32 on a RotorHazard timer board into an [OFT](../oft-spec/oft-spec.md) Node.
-The board's Raspberry Pi then runs `oftd` (from [oft](../oft)) and the box is an OFT Timer.
+Turns the STM32 on a RotorHazard timer board into an [OFT](../../spec/oft-spec.md) Node.
+The board's Raspberry Pi then runs `oftd` (from [timers/oftd](../../timers/oftd)) and the box is an OFT Timer.
 
 **Status: first light.** On a NuclearHazard Fission (STM32F103, four RX5808s, Pi 5) it
 finds the four receivers and streams all of them at 1 kHz to `oftd` on the Pi, and the
@@ -66,13 +66,13 @@ sudo systemctl start rotorhazard
 
 ## Run the Timer on the Pi
 
-Build `oftd` for the Pi with `oft/cross/build-pi.sh` (Docker), copy it over, and:
+Build `oftd` for the Pi with `timers/oftd/cross/build-pi.sh` (Docker), copy it over, and:
 
 ```sh
 ./oftd --serial /dev/ttyAMA0      # serves http://<pi>:7270/
 ```
 
-To have it start at every boot, run `oft/dist/install-service.sh` on the Pi instead, and
+To have it start at every boot, run `timers/oftd/dist/install-service.sh` on the Pi instead, and
 stop RotorHazard from starting: `sudo systemctl disable --now rotorhazard`.
 
 ## Levels

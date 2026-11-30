@@ -8,7 +8,7 @@
 #   bench/serve.sh run       run in the foreground (Ctrl-C to stop)
 set -euo pipefail
 BENCH="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-ROOT="$(dirname "$(dirname "$BENCH")")"   # the folder holding the oft-* repos side by side
+REPO="$(dirname "$BENCH")"
 PORT="${PORT:-8443}"
 RUN="$BENCH/.run"
 CERT="$RUN/cert.pem"; KEY="$RUN/key.pem"; PID="$RUN/server.pid"; LOG="$RUN/server.log"
@@ -18,16 +18,16 @@ ip_addr() { ip -4 -o route get 1.1.1.1 | sed -n 's/.* src \([0-9.]*\).*/\1/p'; }
 
 build() {
     echo ">> Node firmware -> web UI flasher"
-    python3 "$BENCH/stage_node_firmware.py" "$ROOT/oft-node-c5/web/public/firmware"
+    python3 "$BENCH/stage_node_firmware.py" "$REPO/nodes/c5/web/public/firmware"
     echo ">> Node web UI"
-    (cd "$ROOT/oft-node-c5/web" && { [ -d node_modules ] || npm ci --no-audit --no-fund; } && npm run build >/dev/null)
+    (cd "$REPO/nodes/c5/web" && { [ -d node_modules ] || npm ci --no-audit --no-fund; } && npm run build >/dev/null)
     echo ">> Timer UF2"
-    (cd "$ROOT/oft-timer-rp2350" && cargo build --release -q &&
+    (cd "$REPO/timers/rp2350" && cargo build --release -q &&
         python3 tools/uf2.py target/thumbv8m.main-none-eabihf/release/oft-timer-rp2350 oft-timer.uf2)
 }
 
 prepare() {
-    if [ ! -f "$ROOT/oft-node-c5/web/dist/firmware/manifest.json" ] || [ ! -f "$ROOT/oft-timer-rp2350/oft-timer.uf2" ]; then
+    if [ ! -f "$REPO/nodes/c5/web/dist/firmware/manifest.json" ] || [ ! -f "$REPO/timers/rp2350/oft-timer.uf2" ]; then
         build
     fi
     local ip; ip="$(ip_addr)"

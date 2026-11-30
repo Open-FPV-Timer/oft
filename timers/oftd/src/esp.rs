@@ -1,6 +1,6 @@
 //! Writing an ESP32-C5 Node's firmware through the chip's ROM bootloader, over the Node
 //! link's own wires. The protocol is `oft-esprom`, shared with the RP2350 Timer; the order
-//! of steps here is the one that Timer's firmware uses (`oft-timer-rp2350/src/node.rs`).
+//! of steps here is the one that Timer's firmware uses (`timers/rp2350/src/node.rs`).
 
 use crate::stm32::Wire;
 use md5::Digest as _;

@@ -20,8 +20,8 @@ which pins its Nodes are on, updating its firmware or its Nodes', restarting it,
 what went wrong after a crash: these are done on the Timer itself, on its own page, and
 each kind of Timer does them its own way. Race software does not need them and must not
 depend on them. A Timer may serve such things under `/oft/v1` beside the protocol; they are
-described with that Timer (for the reference Timers: `oft-timer-rp2350/README.md` and
-`oft/README.md`), not here. Race software gets two things from that side, both in §6.3:
+described with that Timer (for the reference Timers: `timers/rp2350/README.md` and
+`timers/oftd/README.md`), not here. Race software gets two things from that side, both in §6.3:
 `manage_url`, where the Timer's own page is, and `problems`, a short list of what is wrong.
 
 The test for whether something belongs in the OFT Protocol: every kind of Timer could
@@ -997,7 +997,7 @@ oft/
    knowing what is on them, and it hides a swapped pair instead of showing a silent Node.
 18. **Stress test of the RP2350 Timer.** Done on 2026-11-30 for one Timer (oft-a867, one
    C5 Node, five seats) and one client machine on a quiet switch; the numbers, the gauges
-   (`load` in `/status`) and what it found are in `oft-timer-rp2350/README.md`, "Load". The
+   (`load` in `/status`) and what it found are in `timers/rp2350/README.md`, "Load". The
    tools are `oft/bench/stress.mjs` and `oft/bench/slow_stream.py`. In short: 8 connections
    and 4 streams at once are enough once a finished connection frees its task at once; the
    failures seen at the 29 Nov practice were faults in closing connections and in the

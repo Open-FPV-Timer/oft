@@ -1,6 +1,50 @@
-# OFT — Open FPV Timer (Rust workspace)
+# OFT — Open FPV Timer
 
-Shared code for every OFT Timer host. The spec lives in the sibling `oft-spec` repo.
+Everything that makes an OFT Timer: the spec, the code every Timer shares, the firmware for
+each Timer and each Node, and the tools that test them. One version number covers the lot:
+a Timer and a Node built from the same tag were tested together.
+
+| Folder | What |
+|---|---|
+| [`spec/`](spec/) | The OFT spec (`oft-spec.md`), build notes and research. CC BY 4.0 |
+| `crates/` | Rust code shared by every Timer and Node: `oft-nodelink`, `oft-core`, `oft-esprom`, `oft-sim` |
+| `web/` | `timer.html`, the page every Timer serves |
+| [`timers/oftd/`](timers/oftd/) | Timer for Linux (a Raspberry Pi, a PC); `--fake` runs with no hardware |
+| [`timers/rp2350/`](timers/rp2350/) | Timer firmware for the Waveshare RP2350-POE-ETH (build B1) |
+| [`nodes/c5/`](nodes/c5/) | Node firmware for the ESP32-C5: a fork of widscan58, kept as upstream lays it out |
+| [`nodes/stm32/`](nodes/stm32/) | Node firmware for RotorHazard-style STM32 boards with RX5808 receivers |
+| `bench/` | Tests that run against any Timer: conformance, load, the page's channel planner |
+
+Kept in their own repos: [rh-oft](https://github.com/Open-FPV-Timer/rh-oft) (the RotorHazard
+plugin, which RotorHazard installs from its own repo) and
+[oft-hardware](https://github.com/Open-FPV-Timer/oft-hardware) (boards and cases).
+
+## Adding a Timer or a Node
+
+A new **Timer** goes in `timers/<board>/`. It uses `oft-core` and `oft-nodelink` for
+detection, clock mapping and the Node link, serves `web/timer.html` at `/` and the OFT
+Protocol (spec §6) under `/oft/v1`, and must pass `bench/conformance.py`. Firmware for a
+bare-metal target is its own package (see `exclude` in `Cargo.toml`), with its own lock
+file; a Timer that runs on an operating system joins the workspace as `oftd` does.
+
+A new **Node** goes in `nodes/<chip>/`. It speaks the Node link (spec §5); Rust firmware
+uses `oft-nodelink` for the frames, anything else follows the spec and
+`nodes/c5/firmware/src/proto` as the worked example. A Node needs nothing from the Timers:
+any Timer drives any Node.
+
+Each folder has a README saying what the hardware is, how to build, and what the files it
+builds are called.
+
+`nodes/c5/` is a fork of [widscan58](https://github.com/CapnBry/widscan58) and its files
+are left where upstream has them, so upstream's fixes still apply:
+
+```sh
+git remote add widscan58 https://github.com/CapnBry/widscan58.git   # once
+git fetch widscan58
+git merge -X subtree=nodes/c5 widscan58/main
+```
+
+## The shared code
 
 | Crate | `no_std` | What |
 |---|---|---|
@@ -15,42 +59,12 @@ cargo test -p oft-sim --test detect print_margins -- --ignored --nocapture   # d
 cargo check -p oft-core -p oft-nodelink --target thumbv8m.main-none-eabihf   # RP2350 build check
 ```
 
-```sh
-cargo build -p oftd
-target/debug/oftd --fake                     # simulated Node, serves on 0.0.0.0:7270
-target/debug/oftd --serial /dev/ttyACM0      # real Node
-```
-
-`--fake` is the mock Timer for testing race software without hardware. It starts with one
-seat; set up to 8 with `PUT /oft/v1/config` (or on its page, `http://localhost:7270/`) and
-every seat gets its own simulated pilot. Seat 0 laps every `--fake-lap-s` seconds (default
-8), each further seat `--fake-lap-spread` percent slower (default 4), and each lap varies
-by up to `--fake-lap-jitter-s` (default 0.3). The laps are the same on every run. As with
-a real Node, the seats share its sample rate: 1000 samples/s with one seat, 125 with eight.
-
-With a real Node, `oftd` keeps its saved settings in `~/.config/oftd/settings.json`
-(`--settings <file>` to choose, `--no-settings` for none; `--fake` keeps none unless given a
-file). "Save as power-on settings" on the page writes the config in use there, and the
-next start comes back with it.
-
-Its id is `oft-` and four hex digits that stay the same on one machine (from
-`/etc/machine-id`).
-
-`oftd` advertises itself over mDNS as `<id>._oft._tcp.local.` (spec §6.1); `--no-mdns` turns
-that off, `--id` sets the id. `cargo test -p oftd --test api mdns -- --ignored` checks the
-advertisement on a host with multicast.
-
-## What is protocol and what is not
-
-`oftd` serves the OFT Protocol (spec §6) for race software. Its own page, and the things
-that page does on this Timer (updating the Node's firmware, `/fw/node`), are not part of
-the protocol: `/info` points to the page with `manage_url` and lists what it can do here
-under `manage`. `/status` carries `problems` (`node_missing` when the Node is not
-answering).
+Running a Timer with no hardware (`oftd --fake`), on a PC or on a Raspberry Pi:
+[timers/oftd](timers/oftd).
 
 ## One protocol, two implementations
 
-`oftd` and the RP2350 firmware ([oft-timer-rp2350](../oft-timer-rp2350)) share `oft-core`
+`oftd` and the RP2350 firmware ([timers/rp2350](timers/rp2350)) share `oft-core`
 and `oft-nodelink` but build their HTTP replies in separate code. `bench/conformance.py`
 keeps them in step: it asks a Timer the same questions and checks every reply against one
 description of its shape. Run it against each kind after changing either:
@@ -59,29 +73,6 @@ description of its shape. Run it against each kind after changing either:
 bench/conformance.py --fake                          # builds and checks oftd --fake
 bench/conformance.py http://192.168.1.50:7270        # any Timer; safe on one in use
 ```
-
-## On a Raspberry Pi timer
-
-`cross/build-pi.sh` builds `oftd` for a 64-bit Raspberry Pi in Docker. Copy the binary and
-`dist/install-service.sh` to the Pi and run `sudo ./install-service.sh` there: it installs
-`oftd` as a service on the Pi's UART (`/dev/ttyAMA0`), started at every boot. Run it again
-to update.
-
-On a RotorHazard-style board whose Node is an STM32 (a NuclearHazard, for one), tell `oftd`
-which GPIOs hold the STM32's reset and BOOT0 lines and the Timer page can update the Node's
-firmware (`/fw/node`), as the RP2350 Timer does for a C5:
-
-```sh
-sudo ./install-service.sh /dev/ttyAMA0 --stm32-reset-gpio 17 --stm32-boot0-gpio 27
-```
-
-For an ESP32-C5 Node wired to the Pi's UART (the C5's D6/D7) with its EN and BOOT pins on
-two GPIOs, the same works with `--esp-en-gpio <n> --esp-boot-gpio <n>`. The protocol is the
-`oft-esprom` crate, which the RP2350 Timer uses too. A C5 on the Pi's USB is not updated by
-`oftd` yet: flash it over its own USB port.
-
-The first time it replaces firmware that is not an OFT Node's, it saves what was on the chip
-as `~/.config/oftd/node-backup-<hash>.bin`.
 
 ## Control: one writer at a time
 
@@ -168,7 +159,7 @@ OFT started from reading other people's open work. These projects shaped it:
   idea. FPVGate is licensed CC BY-NC-SA 4.0, so OFT takes the idea and its published
   measurements, not its code.
 - **[widscan58](https://github.com/CapnBry/widscan58)** by CapnBry (GPL-3.0-or-later). The
-  OFT Node firmware ([oft-node-c5](https://github.com/Open-FPV-Timer/oft-node-c5)) is a fork
+  OFT Node firmware ([nodes/c5](nodes/c5)) is a fork
   of it: the scanner, tuning, level measurement and web flasher are widscan58's, and OFT
   adds a mode that streams levels to a Timer.
 - **[esp-sdr](https://github.com/ESPARGOS/esp-sdr)** and
@@ -180,7 +171,7 @@ OFT started from reading other people's open work. These projects shaped it:
   from reading its node firmware and server. OFT's RotorHazard plugin
   ([rh-oft](https://github.com/Open-FPV-Timer/rh-oft)) runs inside it.
 
-The [research notes](https://github.com/Open-FPV-Timer/oft-spec/blob/main/research-notes-2026-11.md)
+The [research notes](spec/research-notes-2026-11.md)
 record what we learned from each. If you like OFT, go and look at theirs.
 
 GPL-3.0-or-later.

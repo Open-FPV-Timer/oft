@@ -1,7 +1,7 @@
 #!/bin/sh
 # Install oftd as a service on a Linux timer (a Raspberry Pi with its Node on the UART).
 # Run on the timer itself, with sudo, from a folder holding the `oftd` binary built for it
-# (cross/build-pi.sh):
+# (timers/oftd/cross/build-pi.sh):
 #
 #   sudo ./install-service.sh [serial port] [more oftd options]     default port: /dev/ttyAMA0
 #

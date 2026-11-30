@@ -7,5 +7,9 @@
 set -e
 cd "$(dirname "$0")/.."
 IMAGE="${IDF_IMAGE:-espressif/idf:v5.5.5}"  
-docker run --rm -v "$PWD":/project -w /project/firmware -e HOME=/tmp "$IMAGE" bash -c \
+# The whole repo is mounted, not just this folder, so `git describe` (the version INFO
+# reports) finds .git from inside the container.
+TOP="$(git rev-parse --show-toplevel 2>/dev/null || pwd)"
+SUB="${PWD#"$TOP"}"
+docker run --rm -v "$TOP":/project -w "/project$SUB/firmware" -e HOME=/tmp "$IMAGE" bash -c \
   "git config --global --add safe.directory /project && idf.py -B build-c5 set-target esp32c5 >/dev/null 2>&1 || true; idf.py -B build-c5 ${*:-build} && { [ -n \"$*\" ] || esptool.py --chip esp32c5 merge_bin -o build-c5/oft-node-c5-full.bin --flash_mode dio --flash_freq 80m --flash_size 4MB 0x2000 build-c5/bootloader/bootloader.bin 0x8000 build-c5/partition_table/partition-table.bin 0x10000 build-c5/oft-node-c5.bin; }"

@@ -1,6 +1,7 @@
 # Getting OFT onto hardware: releases, the site, updates
 
-Plan, agreed 2026-11-28. Not built, except where it says so.
+Plan, agreed 2026-11-28; changed 2026-11-30 (one repo, see "One repo"). Not built, except
+where it says so.
 
 ## The gap
 
@@ -20,23 +21,25 @@ the versions that belong together shown side by side.
 
 ## The three steps
 
-1. **Releases.** Each firmware repo publishes a GitHub release per version, with the files
-   a person needs. Releases are the storage: history, checksums, stable links.
+1. **Releases.** One tag on this repo (`v0.2.1`) builds every part from that commit and
+   publishes one GitHub release with the files a person needs. Releases are the storage:
+   history, checksums, stable links.
 
-   | Repo | Files | Used for |
+   | Built from | Files | Used for |
    |---|---|---|
-   | `oft-timer-rp2350` | `oft-timer.uf2` | first install over USB (hold BOOT, copy to the `RP2350` drive) |
+   | `timers/rp2350` | `oft-timer.uf2` | first install over USB (hold BOOT, copy to the `RP2350` drive) |
    | | `oft-timer.bin` | update from the Timer's page |
-   | `oft-node-c5` | `oft-node-c5.bin` | update through a Timer's page |
+   | `nodes/c5` | `oft-node-c5.bin` | update through a Timer's page |
    | | `oft-node-c5-full.bin` | first install over USB with esptool, at offset 0 |
-   | `oft` | `oftd` built for the Pi | install or update on a Raspberry Pi Timer |
+   | `timers/oftd` | `oftd` built for the Pi | install or update on a Raspberry Pi Timer |
 
    One version number across the set: a Timer, a Node and an `oftd` with the same number
-   were tested together.
+   were built from the same commit and tested together. With a second kind of Timer the
+   Timer files need the board in their names (`oft-timer-rp2350.uf2`).
 
-2. **The site, in its own repo.** Today the flasher site is built from `oft-node-c5`, which
-   is a fork of another project and only knows about Nodes. The site for the whole system
-   gets its own small repo, gathers the latest release of each part, and offers:
+2. **The site, in this repo.** Until 2026-11-30 the flasher site was built from the
+   `oft-node-c5` repo, which only knew about Nodes. The site for the whole system is a
+   `site/` folder here, published by the release workflow, and offers:
 
    - Node firmware: flash from the browser (as now), and the file for updates.
    - RP2350 Timer firmware: the `.uf2` with the BOOT-button steps, and the `.bin`.
@@ -58,3 +61,11 @@ the versions that belong together shown side by side.
   `oft-node-c5` `fdb1168`. Both are running on a one-Node Timer, put there by the developer
   over the network.
 - No release has been published.
+
+## One repo
+
+Agreed 2026-11-30. The spec, the shared code, both Timers and both Node firmwares are in
+the `oft` repo (`spec/`, `crates/`, `timers/`, `nodes/`), brought in with their history.
+Before that they were five repos, the RP2350 firmware built against whatever commit of
+`oft` sat beside it, and one fix was three branches. `nodes/c5` stays a fork of widscan58
+with its files where upstream has them. `rh-oft` and `oft-hardware` stay separate.
