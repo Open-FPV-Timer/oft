@@ -107,6 +107,26 @@ as `nodes[].level` in `/info` (`{"unit":"dB","scale":0.1}` or `{"unit":"mV","sca
 `web/timer.html` labels everything from it. Clients must read it and not assume dB
 (spec §6.4).
 
+## Channel plan and band survey (the Timer's page)
+
+The **Channels** page of `web/timer.html` picks a channel for every pilot. Give it the
+number of pilots on each video system (analog, HDZero, Walksnail race mode, DJI O4 race
+mode) and whether to stay on Raceband; it searches each system's own channels for the set
+with the widest spacing and the fewest third-order mixing products (2a − b) landing near
+another pilot, and hands the result to Setup, where Apply puts it on the Timer.
+
+**Survey the band** adds what is on the air: with every video transmitter off, the page sets
+the Timer's seats to eight channels at a time, listens for 6 s on each batch (39 frequencies,
+about 35 s), and puts the seats back. A channel whose steady level or bursts stand out
+above the quiet part of the band is then avoided. The Timer does not time laps meanwhile.
+It needs a Node that reports dB, and it hears what reaches the gate, not what reaches the
+pilots' goggles. The survey and the pilot counts are kept in the browser.
+
+All of it runs in the page over the existing protocol (`PUT /config`, the sample stream),
+so both Timers have it and nothing was added to the spec. The planner is a block of the
+page with no page state, checked by `node bench/planner_test.mjs`; its channel tables
+(`SYSTEMS`) and weights (`PLAN`) are at the top of that block.
+
 ## Design rules
 
 - Timestamps are taken on the Node and mapped to the Timer clock; network latency never

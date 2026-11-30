@@ -150,6 +150,7 @@
     <a href="#live" data-page="live">Live</a>
     <a href="#dashboard" data-page="dashboard">Dashboard</a>
     <a href="#setup" data-page="setup">Setup<span class="dot" id="nav-dirty" hidden title="Changes not applied"></span></a>
+    <a href="#channels" data-page="channels">Channels</a>
     <a href="#network" data-page="network" id="nav-network" hidden>Network</a>
     <a href="#firmware" data-page="firmware">Firmware</a>
     <a href="#diagnostics" data-page="diagnostics">Diagnostics<span class="dot" id="nav-alert" hidden title="Link errors are being counted"></span></a>
@@ -282,6 +283,43 @@
 </div>
 
 <!-- ================================================================ Network -->
+<div class="page" id="p-channels" hidden>
+<section>
+  <h3>Channel plan <button type="button" class="tip" data-tip="Picks a channel for every pilot so that their signals stay clear of each other: far enough apart, and with no two transmitters mixing onto a third pilot's channel. With a band survey it also keeps away from noise found at the gate. Nothing changes on the Timer until you apply the channels on Setup." aria-label="Help">?</button></h3>
+  <div class="row">
+    <label class="field"><span>Analog pilots</span><input type="number" id="pl-analog" min="0" max="8" step="1" value="4"></label>
+    <label class="field"><span>HDZero pilots</span><input type="number" id="pl-hdzero" min="0" max="8" step="1" value="0"></label>
+    <label class="field"><span>Walksnail pilots <button type="button" class="tip" data-tip="In race mode, which uses the Raceband channels. Standard mode is wider and is not planned for." aria-label="Help">?</button></span><input type="number" id="pl-walksnail" min="0" max="8" step="1" value="0"></label>
+    <label class="field"><span>DJI O4 pilots <button type="button" class="tip" data-tip="In racing mode at 20 MHz, which has three channels of its own in the middle of the band, so at most three DJI pilots fly together." aria-label="Help">?</button></span><input type="number" id="pl-dji" min="0" max="8" step="1" value="0"></label>
+    <label class="field"><span>Raceband <button type="button" class="tip" data-tip="Raceband is what every transmitter and goggle has. From five pilots up, Raceband alone always has two transmitters mixing onto a third pilot, so Preferred borrows channels from other bands where that keeps the pilots clear." aria-label="Help">?</button></span><select id="pl-prefer" aria-label="Raceband preference">
+      <option value="prefer">Preferred</option>
+      <option value="only">Only Raceband</option>
+      <option value="any">Any band</option>
+    </select></label>
+  </div>
+  <div id="pl-msg" class="state" hidden></div>
+  <div id="pl-out" hidden>
+    <canvas id="pl-chart" style="height:150px"></canvas>
+    <div class="legend">
+      <span><i class="band" style="background:var(--accent);"></i>each pilot's signal</span>
+      <span id="pl-leg-noise"><i style="border-color:var(--muted)"></i>steady noise at the gate</span>
+      <span id="pl-leg-burst"><i style="border-color:var(--warn)"></i>bursts</span>
+    </div>
+    <div class="scroll" style="max-height:none;margin-top:8px"><table>
+      <thead><tr><th>Seat</th><th>Video</th><th>Channel</th><th>MHz</th><th>Noise at the gate</th></tr></thead>
+      <tbody id="pl-rows"></tbody>
+    </table></div>
+    <div id="pl-notes" class="small" style="margin-top:8px"></div>
+    <div class="row end"><button class="btn" id="pl-use">Put these channels on Setup</button></div>
+  </div>
+</section>
+<section>
+  <h3>Band survey <button type="button" class="tip" data-tip="With every video transmitter off, the Timer listens on each channel in turn for about 40 seconds and the plan then avoids the noisy ones. Timing stops meanwhile and the seats come back as they were. The Timer hears what reaches the gate: noise near the pilots that does not reach the gate will not show. The result is kept in this browser." aria-label="Help">?</button><span class="spacer"></span><button class="btn ghost sm" id="sv-forget" hidden>Forget</button><button class="btn ghost sm w" id="sv-go">Survey the band…</button></h3>
+  <div id="sv-state" class="small">Not surveyed yet: the plan goes by spacing alone.</div>
+  <progress id="sv-bar" max="100" value="0" hidden></progress>
+</section>
+</div>
+
 <div class="page" id="p-network" hidden>
 <section id="net">
   <h3>Address</h3>
@@ -433,7 +471,143 @@
   const $ = (id) => document.getElementById(id);
   const API = "/oft/v1";
   const WINDOW_US = 15e6;
+  // ---- planner:begin
+  // Channel planning. Pure code, no page state: bench/planner_test.mjs runs this block
+  // under node. Frequencies in MHz, noise in dB.
   const RACEBAND = [5658, 5695, 5732, 5769, 5806, 5843, 5880, 5917];
+  const BANDS = {
+    R: RACEBAND,
+    A: [5865, 5845, 5825, 5805, 5785, 5765, 5745, 5725],
+    B: [5733, 5752, 5771, 5790, 5809, 5828, 5847, 5866],
+    E: [5705, 5685, 5665, 5645, 5885, 5905, 5925, 5945],
+    F: [5740, 5760, 5780, 5800, 5820, 5840, 5860, 5880],
+  };
+  const chans = (...names) => names.map((name) => ({ name, f: BANDS[name[0]][name[1] - 1] }));
+  const band = (b) => chans(...BANDS[b].map((_, i) => b + (i + 1)));
+  // What each video system can be set to, and how wide its signal is. DJI's race mode has
+  // three 20 MHz channels of its own (5768.5, 5789.5 and 5814.5 MHz), not Raceband.
+  const SYSTEMS = {
+    analog: { label: "Analog", bw: 30, ch: [..."RABEF"].flatMap(band) },
+    hdzero: { label: "HDZero", bw: 27, ch: [...band("R"), ...chans("E1", "F1", "F2", "F4")] },
+    walksnail: { label: "Walksnail race mode", bw: 20, ch: band("R") },
+    dji: { label: "DJI O4 race mode", bw: 20, ch: [{ name: "DJI 1", f: 5769 }, { name: "DJI 2", f: 5790 }, { name: "DJI 3", f: 5815 }] },
+  };
+  // The weights, in cost points. Two signals closer than `guard` MHz edge to edge bleed
+  // into each other; a third-order product (2a - b) within `imd` MHz of a third pilot
+  // costs (imd - distance)^2 / 5, so 245 for a direct hit; a channel off Raceband costs
+  // `off`, and one outside 5650-5925 MHz, which many transmitters lock out, `edge` more; a channel the survey found more than `quiet` dB above the quiet part of the
+  // band costs `perDb` for each dB beyond that. Bursts count from `burst` dB up.
+  const PLAN = { guard: 12, imd: 35, off: 30, edge: 40, quiet: 3, perDb: 6, burst: 6, near: 10, overlap: 3000, position: 2, hop: 40, budget: 60000 };
+  const edgeGap = (a, b) => Math.abs(a.f - b.f) - (a.bw + b.bw) / 2;
+  function pairCost(a, b) {
+    const g = edgeGap(a, b);
+    return g < 0 ? PLAN.overlap - 50 * g : g < PLAN.guard ? (PLAN.guard - g) ** 2 : 0;
+  }
+  // The two third-order products of a and b, as they land on c.
+  function imdOn(a, b, c) {
+    let t = 0;
+    for (const p of [2 * a.f - b.f, 2 * b.f - a.f]) { const d = Math.abs(p - c.f); if (d < PLAN.imd) t += (PLAN.imd - d) ** 2 / 5; }
+    return t;
+  }
+  const tripleCost = (a, b, c) => imdOn(a, b, c) + imdOn(a, c, b) + imdOn(b, c, a);
+  // How many places a Node must tune to: channels up to 40 MHz apart share one.
+  function positions(freqs) {
+    let n = 0, start = -Infinity;
+    for (const f of [...freqs].sort((a, b) => a - b)) if (f - start > PLAN.hop) { n++; start = f; }
+    return n;
+  }
+  // Median and 99th percentile of a seat's samples.
+  function sampleStats(p) {
+    const s = [...p].sort((a, b) => a - b);
+    return { med: s[Math.floor(s.length / 2)], peak: s[Math.min(s.length - 1, Math.floor(s.length * 0.99))] };
+  }
+  // How far a channel is above the quiet part of the band, dB: its steady level, or its
+  // bursts less the allowance, whichever is worse, over the survey points its signal covers.
+  // The level of the quiet part of the band: the lower quartile of the survey's medians.
+  const noiseBase = (noise) => noise.map((n) => n.med).sort((a, b) => a - b)[Math.floor(noise.length / 4)];
+  function noiseAt(noise, f, bw) {
+    if (!noise || !noise.length) return null;
+    const base = noiseBase(noise);
+    let e = null;
+    for (const n of noise) if (Math.abs(n.f - f) <= Math.max(PLAN.near, bw / 2)) e = Math.max(e == null ? -Infinity : e, n.med - base, n.peak - base - PLAN.burst);
+    return e == null ? null : Math.max(0, e);
+  }
+  // The frequencies a survey measures, in batches of up to `per` neighbours.
+  function surveyBatches(range, per) {
+    const fs = [...new Set(SYSTEMS.analog.ch.map((c) => c.f))].filter((f) => !range || (f >= range[0] && f <= range[1])).sort((a, b) => a - b);
+    const out = [];
+    for (let i = 0; i < fs.length; i += per) out.push(fs.slice(i, i + per));
+    return out;
+  }
+  // Pick a channel for every pilot. `pilots` is a list of SYSTEMS keys. Options: `prefer`
+  // ("prefer", "only" or "any" Raceband), `noise` (survey points {f, med, peak}), `range`
+  // ([lo, hi] the Node can tune). Returns {picks, ...} or {error}.
+  function planChannels(pilots, { prefer = "prefer", noise = null, range = null } = {}) {
+    if (!pilots.length) return { error: "Add at least one pilot." };
+    const cands = {};
+    for (const key of new Set(pilots)) {
+      const sys = SYSTEMS[key], seen = new Set();
+      let ch = sys.ch.filter((c) => (!range || (c.f >= range[0] && c.f <= range[1])) && !seen.has(c.f) && seen.add(c.f));
+      const race = ch.filter((c) => RACEBAND.includes(c.f));
+      if (prefer === "only" && race.length) ch = race;
+      const want = pilots.filter((p) => p === key).length;
+      if (want > ch.length) return { error: `${sys.label} has ${ch.length} channel${ch.length === 1 ? "" : "s"} to choose from${prefer === "only" && race.length ? " on Raceband" : ""}, for ${want} pilots.` };
+      cands[key] = ch.map((c) => {
+        const over = noiseAt(noise, c.f, sys.bw), racebandCh = RACEBAND.includes(c.f);
+        return { ...c, sys: key, bw: sys.bw, raceband: racebandCh, noise: over, own: (prefer === "prefer" && !racebandCh && race.length ? PLAN.off : 0) + (c.f < 5650 || c.f > 5925 ? PLAN.edge : 0) + (over == null ? 0 : PLAN.perDb * Math.max(0, over - PLAN.quiet)) };
+      }).sort((a, b) => a.f - b.f).map((c, i) => ({ ...c, i }));
+    }
+    // Systems with the fewest channels choose first; pilots on one system are
+    // interchangeable, so they take channels in rising order.
+    const order = [...new Set(pilots)].sort((a, b) => cands[a].length - cands[b].length).flatMap((k) => pilots.filter((p) => p === k));
+    let best = null, bestCost = Infinity, nodes = 0;
+    const set = [];
+    const added = (c) => {
+      let t = c.own;
+      for (let x = 0; x < set.length; x++) {
+        t += pairCost(c, set[x]);
+        for (let y = x + 1; y < set.length; y++) t += tripleCost(c, set[x], set[y]);
+      }
+      return t;
+    };
+    const walk = (k, cost) => {
+      if (k === order.length) {
+        const total = cost + PLAN.position * positions(set.map((c) => c.f));
+        if (total < bestCost) { bestCost = total; best = [...set]; }
+        return;
+      }
+      const from = k && order[k - 1] === order[k] ? set[k - 1].i + 1 : 0;
+      const left = order.slice(k).filter((p) => p === order[k]).length;
+      const list = cands[order[k]];
+      const opts = [];
+      for (let i = from; i <= list.length - left; i++) opts.push([added(list[i]), list[i]]);
+      opts.sort((a, b) => a[0] - b[0]);
+      for (const [more, c] of opts) {
+        // The first way down is always finished, so there is a plan when the budget runs out.
+        if (cost + more >= bestCost || (best && nodes > PLAN.budget)) break;
+        nodes++;
+        set.push(c); walk(k + 1, cost + more); set.pop();
+      }
+    };
+    walk(0, 0);
+    const picks = [...best].sort((a, b) => a.f - b.f);
+    // What is wrong with it, worst first.
+    const overlaps = [], close = [], mixes = [];
+    let imd = 0, nearest = null;
+    for (let x = 0; x < picks.length; x++) for (let y = x + 1; y < picks.length; y++) {
+      const a = picks[x], b = picks[y], g = edgeGap(a, b), apart = Math.abs(a.f - b.f);
+      if (!nearest || apart < nearest.apart) nearest = { a, b, apart };
+      if (g < 0) overlaps.push({ a, b, apart }); else if (g < PLAN.guard) close.push({ a, b, apart });
+      for (const c of picks) {
+        if (c === a || c === b) continue;
+        imd += imdOn(a, b, c);
+        for (const p of [2 * a.f - b.f, 2 * b.f - a.f]) { const d = Math.abs(p - c.f); if (d < PLAN.imd) mixes.push({ a, b, c, d }); }
+      }
+    }
+    mixes.sort((p, q) => p.d - q.d);
+    return { picks, overlaps, close, mixes, nearest, score: Math.round(100 / (1 + imd / (60 * picks.length))), positions: positions(picks.map((c) => c.f)), complete: nodes <= PLAN.budget };
+  }
+  // ---- planner:end
   // Levels are in the Node's own unit (/info nodes[].level): tenths of a dB unless it says
   // otherwise, e.g. millivolts from an RX5808's signal-strength pin.
   let unit = { name: "dB", scale: 0.1, digits: 1 };
@@ -515,7 +689,7 @@
   window.addEventListener("scroll", hideTip, true);
 
   // ---------------------------------------------------------------- pages
-  const PAGES = ["live", "dashboard", "setup", "network", "firmware", "diagnostics", "advanced"];
+  const PAGES = ["live", "dashboard", "setup", "channels", "network", "firmware", "diagnostics", "advanced"];
   function showPage() {
     let p = location.hash.slice(1);
     if (!PAGES.includes(p) || (p === "network" && $("nav-network").hidden) || (p === "advanced" && $("nav-advanced").hidden)) p = "live";
@@ -524,6 +698,7 @@
     hideTip();
     window.scrollTo(0, 0);
     if (p === "dashboard") showDash();
+    if (p === "channels") drawBand();
   }
   window.addEventListener("hashchange", showPage);
 
@@ -582,6 +757,7 @@
     if ($("nav-advanced").hidden !== !c.pins) { $("nav-advanced").hidden = !c.pins; showPage(); }
     if (c.pins && !pinsDirty) loadPins();
     showDash();
+    planInit();
     if (bootId && bootId !== info.boot_id) { note(persist ? "The Timer restarted." : "The Timer restarted; settings are back to their defaults."); resetData(); setDirty(false); await loadConfig(); }
     bootId = info.boot_id;
   }
@@ -1020,6 +1196,7 @@
   // The config or what is saved changed on the Timer (status.config_rev moved): by this
   // page, or by another client. Setup follows unless it has edits that are not applied.
   async function configChanged() {
+    if (surveying) return;    // the survey's own changes; it calls this when the seats are back
     try {
       config = await json("/config");
       if (!dirty) showConfig();
@@ -1139,6 +1316,187 @@
   }
   $("clear").addEventListener("click", () => { $("xings").innerHTML = '<tr><td colspan="8" class="small">none yet</td></tr>'; prevMid = {}; });
 
+  // ---------------------------------------------------------------- channels: plan and survey
+  // Which channels to fly on, worked out on this page. The survey borrows the Timer's
+  // seats to listen on every channel with the transmitters off; the plan weighs that noise
+  // with the spacing of the pilots' channels and the mixing products between them.
+  const PL_SYS = Object.keys(SYSTEMS);
+  let plan = null;          // the planChannels() result on show
+  let survey = null;        // {at: ms, points: [{f, med, peak}]}, dB
+  let surveying = null;     // while a survey runs: {buf: {seat: [level...]}, on, stop, orig}
+  const keep = (k, v) => { try { if (v == null) localStorage.removeItem(k); else localStorage.setItem(k, JSON.stringify(v)); } catch { /* storage is off */ } };
+  const kept = (k) => { try { return JSON.parse(localStorage.getItem(k)); } catch { return null; } };
+  const nodeRange = () => ((info && info.nodes) || []).map((n) => n.range_mhz).find(Boolean) || null;
+  const seatLimit = () => Math.max(1, Math.min(8, ((info && info.nodes) || []).reduce((a, n) => a + (n.max_seats || 8), 0) || 8));
+  const surveyKey = () => "oft-survey-" + (info ? info.id : "");
+  const plCount = (k) => Math.max(0, Math.min(8, Math.floor(Number($("pl-" + k).value) || 0)));
+
+  function replan() {
+    const pilots = PL_SYS.flatMap((k) => Array(plCount(k)).fill(k));
+    let error = null;
+    plan = null;
+    if (pilots.length > seatLimit()) error = `That is ${pilots.length} pilots, and this Timer has seats for ${seatLimit()}.`;
+    else {
+      const r = planChannels(pilots, { prefer: $("pl-prefer").value, noise: survey && survey.points, range: nodeRange() });
+      if (r.error) error = r.error; else plan = r;
+    }
+    $("pl-msg").hidden = !error;
+    if (error) stateIn("pl-msg")(error, "warn");
+    $("pl-out").hidden = !plan;
+    if (plan) showPlan();
+  }
+
+  function showPlan() {
+    const body = $("pl-rows"), pair = (p) => `${p.a.name} and ${p.b.name} (${p.apart} MHz apart)`;
+    body.innerHTML = "";
+    plan.picks.forEach((c, i) => {
+      const tr = document.createElement("tr");
+      const noise = c.noise == null ? "-" : c.noise <= PLAN.quiet ? "quiet" : `${c.noise.toFixed(0)} dB above the quiet channels`;
+      for (const v of [`Seat ${i}`, SYSTEMS[c.sys].label, c.name, c.f, noise]) { const td = document.createElement("td"); td.textContent = v; tr.append(td); }
+      body.append(tr);
+    });
+    const notes = [];
+    for (const p of plan.overlaps) notes.push([`${pair(p)} overlap: their signals are wider than the gap between them, so expect them to break each other up.`, "bad"]);
+    const m = plan.mixes[0];
+    notes.push([`Mixing score ${plan.score} of 100. ` + (m ? `The closest: ${m.a.name} and ${m.b.name} mix ${m.d ? m.d + " MHz from" : "right onto"} ${m.c.name}.` : `No two pilots mix within ${PLAN.imd} MHz of a third.`), ""]);
+    if (plan.close.length) notes.push([`Close neighbours: ${plan.close.map(pair).join(", ")}. A much stronger transmitter on one will bleed into the other.`, ""]);
+    if (!survey) notes.push(["No band survey yet, so this goes by spacing alone.", ""]);
+    const box = $("pl-notes");
+    box.innerHTML = "";
+    for (const [text, cls] of notes) { const d = document.createElement("div"); d.textContent = text; if (cls) d.style.color = `var(--${cls})`; box.append(d); }
+    for (const id of ["pl-leg-noise", "pl-leg-burst"]) $(id).hidden = !survey;
+    drawBand();
+  }
+
+  // The band, with the survey's noise from the bottom and the plan's channels from the top.
+  function drawBand() {
+    const cv = $("pl-chart");
+    if (!plan || !cv.clientWidth) return;
+    const dpr = window.devicePixelRatio || 1, w = Math.round(cv.clientWidth * dpr), h = Math.round(cv.clientHeight * dpr);
+    cv.width = w; cv.height = h;
+    const g = cv.getContext("2d"), css = getComputedStyle(document.documentElement), col = (n) => css.getPropertyValue(n).trim();
+    const lo = 5630, hi = 5960, x = (f) => ((f - lo) / (hi - lo)) * w, foot = 16 * dpr;
+    g.font = `${11 * dpr}px system-ui, sans-serif`; g.textAlign = "center";
+    g.fillStyle = col("--muted"); g.strokeStyle = col("--line"); g.lineWidth = dpr;
+    for (let f = 5650; f <= 5950; f += 50) { g.fillText(f, x(f), h - 4 * dpr); g.beginPath(); g.moveTo(x(f), 0); g.lineTo(x(f), h - foot); g.stroke(); }
+    if (survey) {
+      // 0 to 30 dB above the quiet channels takes the lower half.
+      const base = noiseBase(survey.points), top = (h - foot) / 2, y = (d) => h - foot - (Math.max(0, Math.min(30, d)) / 30) * top;
+      for (const p of survey.points) {
+        g.fillStyle = col("--warn"); g.fillRect(x(p.f) - dpr, y(p.peak - base), 2 * dpr, h - foot - y(p.peak - base));
+        g.fillStyle = col("--muted"); g.fillRect(x(p.f) - 1.5 * dpr, y(p.med - base) - dpr, 3 * dpr, h - foot - y(p.med - base) + dpr);
+      }
+    }
+    plan.picks.forEach((c, i) => {
+      const x0 = x(c.f - c.bw / 2), bw = x(c.f + c.bw / 2) - x0, y0 = (i % 2 ? 30 : 16) * dpr;
+      g.globalAlpha = 0.3; g.fillStyle = col("--accent"); g.fillRect(x0, y0, bw, h - foot - y0);
+      g.globalAlpha = 1; g.fillRect(x(c.f) - dpr / 2, y0, dpr, h - foot - y0);
+      g.fillStyle = col("--ink"); g.fillText(c.name, x(c.f), y0 - 4 * dpr);
+    });
+  }
+  window.addEventListener("resize", drawBand);
+
+  function showSurvey() {
+    $("sv-forget").hidden = !survey;
+    if (!survey) { $("sv-state").textContent = "Not surveyed yet: the plan goes by spacing alone."; return; }
+    const base = noiseBase(survey.points), over = survey.points.map((p) => ({ f: p.f, e: Math.max(p.med - base, p.peak - base - PLAN.burst), med: p.med - base, peak: p.peak - base })).filter((p) => p.e > PLAN.quiet);
+    const when = new Date(survey.at), today = when.toDateString() === new Date().toDateString();
+    let text = `Surveyed ${today ? "today" : when.toLocaleDateString()} at ${when.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}, ${survey.points.length} channels. `;
+    if (!over.length) text += "The band is quiet at the gate: no channel stands out.";
+    else {
+      const worst = over.reduce((a, b) => (b.e > a.e ? b : a));
+      text += `Noise on ${over.length} of them, from ${over[0].f} to ${over[over.length - 1].f} MHz. The worst is ${worst.f} MHz: ${Math.max(0, worst.med).toFixed(0)} dB above the quiet channels, with bursts to ${Math.max(0, worst.peak).toFixed(0)} dB.`;
+    }
+    $("sv-state").textContent = text;
+  }
+
+  const putConfig = (c) => json("/config", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(c) });
+  const subscribe = (decimate) => send({ type: "sub", crossings: { since: lastSeq }, samples: { seats: "all", decimate }, status: true });
+  const SURVEY_SETTLE_MS = 900, SURVEY_LISTEN_MS = 6000;
+
+  async function runSurvey() {
+    if (surveying) { surveying.stop = true; return; }
+    if (unit.name !== "dB") return fail("The survey needs a Node that measures signal power in dB.");
+    if (status && !status.node_connected) return fail("The Node is not connected.");
+    const batches = surveyBatches(nodeRange(), seatLimit()), secs = Math.round((batches.length * (SURVEY_SETTLE_MS + SURVEY_LISTEN_MS)) / 5000) * 5;
+    if (!(await ask({ title: "Survey the band?", body: `Switch every video transmitter off first, so the Timer hears only what else is on the band.\n\nFor about ${secs} seconds the Timer listens on each channel in turn and does not count laps. Race software connected to it will see the seats change and then come back as they were.`, ok: "Start the survey" }))) return;
+    let orig;
+    try { orig = await json("/config"); } catch (e) { return fail("Could not read settings: " + e.message); }
+    surveying = { buf: {}, on: false, stop: false, orig };
+    const points = [], bar = $("sv-bar");
+    $("sv-go").textContent = "Stop"; $("apply").disabled = true;
+    bar.hidden = false; bar.value = 0;
+    let error = null;
+    try {
+      subscribe(1);
+      for (let b = 0; b < batches.length && !surveying.stop; b++) {
+        $("sv-state").textContent = `Listening on ${batches[b][0]} to ${batches[b][batches[b].length - 1]} MHz…`;
+        const { nodes, ...rest } = orig;   // which Nodes are in use stays as it is
+        await putConfig({ ...rest, ...(nodes ? { nodes } : {}), seats: batches[b].map((f, i) => ({ seat: i, freq_mhz: f, enabled: true })) });
+        await sleep(SURVEY_SETTLE_MS);
+        surveying.buf = {}; surveying.on = true;
+        await sleep(SURVEY_LISTEN_MS);
+        surveying.on = false;
+        batches[b].forEach((f, i) => {
+          const p = surveying.buf[i] || [];
+          if (p.length >= 20) { const s = sampleStats(p); points.push({ f, med: s.med * unit.scale, peak: s.peak * unit.scale }); }
+        });
+        bar.value = ((b + 1) / batches.length) * 100;
+      }
+    } catch (e) { error = e.message; }
+    const stopped = surveying.stop;
+    // The seats go back as they were, whatever happened.
+    let back = false;
+    for (let k = 0; k < 4 && !back; k++) { try { await putConfig(orig); back = true; } catch { await sleep(700); } }
+    surveying = null;
+    subscribe(5);
+    traces = {};
+    $("sv-go").textContent = "Survey the band…"; $("apply").disabled = false;
+    bar.hidden = true;
+    await configChanged();
+    if (!back) fail("The survey could not put the Timer's seats back. Set them again on Setup.");
+    if (error) fail("The survey stopped: " + error);
+    else if (stopped) note("Survey stopped.");
+    else if (points.length < 8) fail("The survey heard too little from the Node to use.");
+    else { survey = { at: Date.now(), points }; keep(surveyKey(), survey); done("Survey done. The plan now takes it into account."); }
+    showSurvey();
+    replan();
+  }
+  $("sv-go").addEventListener("click", runSurvey);
+  $("sv-forget").addEventListener("click", () => { survey = null; keep(surveyKey(), null); showSurvey(); replan(); });
+  // A page closed part way through still hands the seats back.
+  window.addEventListener("pagehide", () => { if (surveying) fetch(API + "/config", { method: "PUT", keepalive: true, headers: keyed({ "Content-Type": "application/json" }), body: JSON.stringify(surveying.orig) }); });
+
+  for (const id of [...PL_SYS.map((k) => "pl-" + k), "pl-prefer"]) $(id).addEventListener("input", () => {
+    keep("oft-pilots", { ...Object.fromEntries(PL_SYS.map((k) => [k, plCount(k)])), prefer: $("pl-prefer").value });
+    replan();
+  });
+  $("pl-use").addEventListener("click", () => {
+    if (!plan || !draft) return;
+    // Seats in frequency order; a seat that had its own levels keeps them.
+    const old = draft.seats;
+    draft.seats = plan.picks.map((c, i) => { const was = old.find((s) => s.seat === i); return { seat: i, freq_mhz: c.f, enabled: true, ...(was && was.threshold ? { threshold: was.threshold } : {}) }; });
+    $("nseats").value = String(draft.seats.length);
+    setDirty(true);
+    renderSeats();
+    location.hash = "#setup";
+    note("The plan's channels are on Setup. Apply to start using them.");
+  });
+  // Once the Timer is known: what this browser remembers of its pilots and its survey.
+  let planReady = false;
+  function planInit() {
+    if (!planReady) {
+      planReady = true;
+      const p = kept("oft-pilots") || {};
+      for (const k of PL_SYS) if (Number.isFinite(p[k])) $("pl-" + k).value = p[k];
+      if (["prefer", "only", "any"].includes(p.prefer)) $("pl-prefer").value = p.prefer;
+      const s = kept(surveyKey());
+      if (s && Array.isArray(s.points) && s.points.length) survey = s;
+      showSurvey();
+    }
+    if (!surveying) replan();
+  }
+
   // ---------------------------------------------------------------- stream
   let ws = null, retry = 500;
   function connect() {
@@ -1155,6 +1513,7 @@
       let m;
       try { m = JSON.parse(e.data); } catch { return; }
       if (m.type === "samples") {
+        if (surveying && surveying.on) (surveying.buf[m.seat] = surveying.buf[m.seat] || []).push(...m.p);
         const tr = (traces[m.seat] = traces[m.seat] || []);
         for (let k = 0; k < m.p.length; k++) tr.push([m.t0 + k * m.dt_us, m.p[k]]);
         const tEnd = m.t0 + m.p.length * m.dt_us;
