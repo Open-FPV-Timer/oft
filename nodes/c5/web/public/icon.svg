@@ -1,0 +1,7 @@
+<!-- OFT Node app icon: same as the favicon. GPL-3.0-or-later.
+     PNGs: rsvg-convert -w N -h N icon.svg -o icon-N.png (192, 512; 180 for apple-touch-icon). -->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 300 300">
+<rect width="300" height="300" rx="56" fill="#1a1f24"/>
+<path d="M52,214 H88 C122,214 124,112 150,112 C176,112 178,214 212,214 H248" fill="none" stroke="#4caf50" stroke-width="22" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M150,58 V242" fill="none" stroke="#e6e9ec" stroke-width="10" stroke-linecap="round" stroke-dasharray="2 24"/>
+</svg>

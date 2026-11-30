@@ -1,0 +1,27 @@
+# Reference checkout of https://github.com/ESPARGOS/esp-sdr (has its own .git)
+ref/
+# Full flash dump of the S3 as delivered (esp-sdr WebSDR firmware); local only
+backup/
+# Experiments
+tmp/
+
+# Firmware build output and generated config
+firmware/.pio/
+firmware/sdkconfig.*
+!firmware/sdkconfig.defaults
+!firmware/sdkconfig.defaults.*
+firmware/managed_components/
+
+# Web
+web/node_modules/
+web/dist/
+web/e2e-out/
+web/public/firmware/
+
+*.widscan58
+__pycache__/
+/firmware/build-c5
+/firmware/managed_components
+/firmware/sdkconfig
+/firmware/sdkconfig.old
+/firmware/dependencies.lock.esp32c5
