@@ -629,12 +629,27 @@
   // control, this page's own claim, and the key its writes carry while it is the holder.
   let control = { holder: null, claim: null, key: null };
   const keyed = (headers) => (control.key ? { ...headers, "OFT-Control": control.key } : headers);
+  // Requests go to the Timer two at a time, and a read that could not connect is tried
+  // again: a small Timer serves eight connections, streams included, and refuses the next.
+  // Opening the page used to send eight at once, and with race software connected two of
+  // them were refused (seen 2026-11-30).
+  let busy = 0;
+  const queue = [];
+  const turn = () => new Promise((go) => { if (busy < 2) { busy++; go(); } else queue.push(go); });
   const json = async (path, opts) => {
     if (opts && opts.method) opts = { ...opts, headers: keyed(opts.headers || {}) };
-    const r = await fetch(API + path, opts);
-    const body = await r.json().catch(() => ({}));
-    if (!r.ok) throw new Error(body.error || `HTTP ${r.status}`);
-    return body;
+    const read = !opts || !opts.method || opts.method === "GET";
+    await turn();
+    try {
+      let r;
+      for (let k = 0; ; k++) {
+        try { r = await fetch(API + path, opts); break; }
+        catch (e) { if (!read || k >= 2 || (opts && opts.signal && opts.signal.aborted)) throw e; await sleep(300 * (k + 1)); }
+      }
+      const body = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(body.error || `HTTP ${r.status}`);
+      return body;
+    } finally { const next = queue.shift(); if (next) next(); else busy--; }
   };
   const pill = (el, text, cls) => { el.textContent = text; el.className = "pill " + (cls || ""); el.hidden = false; };
   const conn = (text, cls) => pill($("conn"), text, cls);
