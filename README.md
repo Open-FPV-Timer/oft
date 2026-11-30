@@ -303,7 +303,10 @@ Node on five seats (2026-11-30, firmware 0.2.1, `oft/bench/stress.mjs`):
 | Connections at once | 8 (`WEB_TASK_POOL_SIZE`); the ninth is refused. A stream holds one for as long as it is open |
 | Streams at once | 4; the fifth is closed with "too many streams are open" |
 | Short connections | 40 a second beside a full-rate stream: none failed, replies within 44 ms |
-| Four full-rate streams, 13 connections a second | No stream dropped, no sample left out, replies within 48 ms |
+| Eight seats, four full-rate streams | No stream dropped, no sample left out. Each further stream adds 2 to 3 ms to `late_us` (5 ms with one, 12 ms with four) and nothing else that shows |
+| Eight seats, four streams, and short connections | 20 a second: none failed. 50 a second: 4 % refused. 100 a second: 37 % refused. The ceiling is about 60 requests a second on the four tasks the streams leave, a request taking about 50 ms then |
+| Past the ceiling | Requests are refused; the streams, the Node link and the clock do not notice (no drop, no sample left out, at 200 a second) |
+| Eight seats, 8 crossings a second, three full-rate streams and one at 4 KB/s, 30 connections a second | Every crossing reached all four streams in order |
 | A connection that says nothing | Closed after 1 s |
 | After a reply | The Timer closes the connection (`Connection: close`): one request each |
 | A peer that has gone without closing | Noticed after 10 s |
