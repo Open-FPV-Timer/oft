@@ -1,6 +1,6 @@
-# Open FPV Timer (OFT) — draft spec v0.12
+# Open FPV Timer (OFT) — draft spec v0.13
 
-**Status:** draft, 2026-11-28. Running on two kinds of Timer; nothing here is final.
+**Status:** draft, 2026-11-30. Running on two kinds of Timer; nothing here is final.
 
 ## What this document is, and its versions
 
@@ -11,7 +11,7 @@ Two contracts, each with the people it is written for:
 | **OFT Protocol** | race software (an adapter, a plugin) talking to a Timer | §6, with §4, §7 and §8 behind it | `proto` in `/info` and in the `/oft/v1` path; now `1` |
 | **Node link** | Node firmware talking to a Timer | §5 | `link_version` in a Node's `Hello`; now `1` |
 
-The number in the title (v0.12) is the version of this document: one draft, one list of
+The number in the title (v0.13) is the version of this document: one draft, one list of
 changes. Software never sees it. Software checks the two wire versions, which move
 separately and only when something stops being compatible.
 
@@ -26,6 +26,18 @@ described with that Timer (for the reference Timers: `oft-timer-rp2350/README.md
 
 The test for whether something belongs in the OFT Protocol: every kind of Timer could
 offer it, and race software would act differently because of it.
+
+**Changes from v0.12:**
+
+- §6.4: a stream must not lose crossings because it is slow. A Timer sends each stream the
+  crossings in `seq` order, with none left out, from its own list; samples and status may
+  be left out for a client that does not keep up. A client that stops reading may be
+  closed.
+- §6.4: `samples.seats` is honoured by both reference Timers (the RP2350 used to send every
+  seat whatever was asked).
+- §6.5: what a client can expect of a Timer's connections, and what a Timer can expect of
+  a client's.
+- Open question 18 (stress test): done for one Timer and one client machine; what is left.
 
 **Changes from v0.11:**
 
@@ -603,8 +615,15 @@ The Timer then sends:
     signal-to-noise ratio only when the unit is dB.
   - Clients must not do dB arithmetic (ratios, averaging in linear power, comparing
     Timers) on a unit other than `"dB"`.
-- Samples are batched every 20–50 ms. `decimate` lowers the rate.
+- Samples are batched every 20–50 ms. `decimate` lowers the rate. `seats` is `"all"` or a
+  list of seat numbers; a client that shows one seat's signal should ask for that seat.
 - `crossings.since` replays buffered crossings after that `seq` (reconnect catch-up).
+- **Crossings are not lost to a slow stream.** A Timer MUST send a stream every crossing in
+  `seq` order, with none left out, for as long as it still holds them (`capabilities.
+  crossings.replay`); a client that sees a gap in `seq` has fallen further behind than
+  that and reads `/crossings?since=`. Samples and `status` are best effort: a Timer leaves
+  them out for a client that does not read fast enough. A Timer MAY close a stream whose
+  client has stopped reading.
 - A binary sample frame is reserved for v2 (offered via `encodings`).
 
 ### 6.5 Reliability and security
@@ -618,6 +637,19 @@ The Timer then sends:
   port to the internet. An optional bearer token is reserved.
 - Control (§6.6) does not change that. It is a technical control that keeps well-behaved
   clients from undoing each other's settings, not a security measure.
+- **Connections are few.** A small Timer serves a handful of connections at once (the
+  RP2350 reference: 8, of which 4 may be streams) and refuses one more at the TCP level:
+  it has nothing left to answer with, so there is no "busy" reply. Clients SHOULD:
+  - hold one stream and learn from it what they would otherwise poll for:
+    `status.config_rev` says when `/config` is worth reading again, and a new `boot_id` in
+    `hello` says the Timer restarted;
+  - treat a refused or reset connection as "busy", and wait longer before each further
+    try, not hammer;
+  - close what they open. A Timer MAY close a connection that sends nothing, or stops
+    between requests, after a couple of seconds.
+
+  A Timer MUST free a finished connection at once, and SHOULD notice a peer that has gone
+  without closing within about 10 s, so that dead connections do not use up the few it has.
 
 ### 6.6 Control: one writer at a time
 
@@ -963,3 +995,14 @@ oft/
    ones answer, so nobody sets a Node count; `/pins` stays for boards wired differently.
    Probing arbitrary pins for Nodes was considered and set aside: it drives pins without
    knowing what is on them, and it hides a swapped pair instead of showing a silent Node.
+18. **Stress test of the RP2350 Timer.** Done on 2026-11-30 for one Timer (oft-a867, one
+   C5 Node, five seats) and one client machine on a quiet switch; the numbers, the gauges
+   (`load` in `/status`) and what it found are in `oft-timer-rp2350/README.md`, "Load". The
+   tools are `oft/bench/stress.mjs` and `oft/bench/slow_stream.py`. In short: 8 connections
+   and 4 streams at once are enough once a finished connection frees its task at once; the
+   failures seen at the 29 Nov practice were faults in closing connections and in the
+   Ethernet driver, not a shortage of anything. Still to do:
+   - The same test on the race network: three Timers, a WAP, and race software on Windows.
+   - A Timer with eight seats and with more than one Node.
+   - Whether the limits (connections, streams) belong in `/info`, so race software can
+     read them. Today a Timer shows them only in its own `load`.
