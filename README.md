@@ -32,7 +32,7 @@ The tool writes two files and prints what is in them:
 `python3 tools/uf2.py --inspect <file>` checks either file and prints its contents.
 
 Then plug Ethernet (PoE) in. The Timer takes a DHCP address and serves
-`http://<ip>:7270/oft/v1/info`. mDNS is not implemented yet: find the address on the switch
+`http://<ip>:7270/oft/v1/info`, and answers `ping`. mDNS is not implemented yet: find the address on the switch
 or router, or use `oftd`-style discovery later.
 
 To reach the USB bootloader on a board that already runs this firmware without pressing
