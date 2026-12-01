@@ -14,6 +14,7 @@ a Timer and a Node built from the same tag were tested together.
 | [`nodes/c5/`](nodes/c5/) | Node firmware for the ESP32-C5: a fork of widscan58, kept as upstream lays it out |
 | [`nodes/stm32/`](nodes/stm32/) | Node firmware for RotorHazard-style STM32 boards with RX5808 receivers |
 | `bench/` | Tests that run against any Timer: conformance, load, the page's channel planner |
+| `site/` | The OFT page, [oft.reconfpv.com](https://oft.reconfpv.com/): install and update steps, and the files of the latest release |
 
 Kept in their own repos: [rh-oft](https://github.com/Open-FPV-Timer/rh-oft) (the RotorHazard
 plugin, which RotorHazard installs from its own repo) and
@@ -48,6 +49,23 @@ git remote add widscan58 https://github.com/CapnBry/widscan58.git   # once
 git fetch widscan58
 git merge -X subtree=nodes/c5 widscan58/main
 ```
+
+## Releases and the site
+
+A release is a tag. It builds the RP2350 Timer, the C5 Node and `oftd` for the Pi from that
+one commit and publishes them as one GitHub release (`.github/workflows/release.yml`):
+
+```sh
+tools/version.py 0.3.0          # then commit
+git tag v0.3.0 && git push origin main v0.3.0
+```
+
+A tag with a suffix (`v0.3.0-rc1`) makes a pre-release with the same files, to try on
+hardware first; the site ignores it.
+
+The site builds no firmware: it shows the files of the latest release. A change to the
+page (`site/`) or to the Node's browser flasher (`nodes/c5/web/`) is published by pushing
+it to `main`, with no tag (`.github/workflows/site.yml`).
 
 ## The shared code
 

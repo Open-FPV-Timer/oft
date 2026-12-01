@@ -58,10 +58,16 @@ the versions that belong together shown side by side.
 
 ## State
 
-- 0.2.0 exists as built files only (2026-11-28): Timer build 217993303, Node firmware from
-  `oft-node-c5` `fdb1168`. Both are running on a one-Node Timer, put there by the developer
-  over the network.
-- No release has been published.
+- **Steps 1 and 2 are built** (2026-12-01). `v0.2.1` is the first release, and
+  oft.reconfpv.com is the site: the page, the Node's browser flasher under `node/`, and the
+  release's files under `files/` (with `files/release.json` listing them, readable from
+  other pages).
+- The site builds no firmware. A change to the page is a push to `main`; the files it
+  offers change only with a release.
+- The files of `v0.2.1` were built by the release workflow and have not themselves run on
+  hardware: the Timers ran the same source built on the developer's machine with the same
+  compiler, and the Node file differs from a local build in 71 bytes (build time and hash).
+- Step 3 (update from the Timer's page) is not built.
 
 ## One repo
 
