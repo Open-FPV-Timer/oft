@@ -161,12 +161,12 @@ hardware yet, so expect to find problems; each step says what to note down if it
   <ol>
     <li>Download the firmware file (button below).</li>
     <li>Hold the <b>BOOT</b> button on the RP2350 board, plug in its USB-C, then release. A drive named <b>RP2350</b> appears in Explorer.</li>
-    <li>Copy <code>oft-timer.uf2</code> onto that drive. The drive disappears by itself; that is the board restarting into the firmware.</li>
+    <li>Copy <code>oft-timer-rp2350.uf2</code> onto that drive. The drive disappears by itself; that is the board restarting into the firmware.</li>
     <li>Leave the USB-C cable plugged in. Next time, the <b>Update Timer firmware…</b> button in the Timer panel puts the board into this mode without the BOOT button.</li>
     <li>Plug in Ethernet. Power can stay on USB-C for now, or come from a PoE port once the PoE module is fitted.</li>
     <li>Wait about ten seconds, then click <b>Find Timer on the network</b> at the top of this page.</li>
   </ol>
-  <div class="links"><a class="btn" href="/files/oft-timer.uf2" download>Download oft-timer.uf2</a></div>
+  <div class="links"><a class="btn" href="/files/oft-timer-rp2350.uf2" download>Download oft-timer-rp2350.uf2</a></div>
   <div class="expect"><b>Good:</b> a Timer named <code>oft-xxxx</code> with host <code>rp2350</code> is found, and the panel shows <b>Node: not connected</b>. That is correct, nothing is wired yet.</div>
   <div class="note"><b>If nothing is found:</b> check the link lights on the Ethernet jack, then look in your router's DHCP list for a device whose MAC address starts with <code>02:4F:46:54</code> and type its IP into the panel. If it has no lease at all, the Ethernet chip is probably not starting; that is the least-tested part of the firmware, so tell me and we will look at it together.</div>
   <label class="done-row"><input type="checkbox">Done</label>
@@ -351,12 +351,12 @@ hardware yet, so expect to find problems; each step says what to note down if it
     $("find").disabled = false;
   });
   $("bootsel").addEventListener("click", async () => {
-    if (!ip || !confirm("Restart the Timer into USB update mode?\n\nIts USB-C must be plugged into this PC. It stops timing and appears as a drive named RP2350; copy oft-timer.uf2 onto it and it restarts by itself.")) return;
+    if (!ip || !confirm("Restart the Timer into USB update mode?\n\nIts USB-C must be plugged into this PC. It stops timing and appears as a drive named RP2350; copy oft-timer-rp2350.uf2 onto it and it restarts by itself.")) return;
     try {
       const r = await fetch(`/api/bootsel/${ip}`, { method: "POST" });
       const body = await r.json().catch(() => ({}));
       if (!r.ok) throw new Error(body.error || `HTTP ${r.status}`);
-      msg("The Timer is restarting into update mode. Copy oft-timer.uf2 (step 2 has the download) onto the RP2350 drive.");
+      msg("The Timer is restarting into update mode. Copy oft-timer-rp2350.uf2 (step 2 has the download) onto the RP2350 drive.");
     } catch (e) { msg("Could not start update mode: " + e.message); }
   });
   $("use").addEventListener("click", () => select($("ip").value));

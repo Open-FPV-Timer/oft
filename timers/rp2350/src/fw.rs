@@ -242,7 +242,7 @@ impl NotReady {
     pub fn as_str(self) -> &'static str {
         match self {
             NotReady::Layout(e) => e.as_str(),
-            NotReady::SealIgnored => "the boot ROM started this firmware without the trial it was marked for; network updates are disabled, flash oft-timer.uf2 over USB",
+            NotReady::SealIgnored => "the boot ROM started this firmware without the trial it was marked for; network updates are disabled, flash oft-timer-rp2350.uf2 over USB",
             NotReady::OnTrial => "this firmware is still on trial after an update; wait for it to confirm",
             NotReady::Restarting => "the Timer is about to restart into new firmware",
         }

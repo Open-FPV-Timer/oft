@@ -18,7 +18,7 @@
 
 #define OFT_FW_MAJOR 0
 #define OFT_FW_MINOR 2
-#define OFT_FW_PATCH 0
+#define OFT_FW_PATCH 1
 
 /* Samples per frame. Smaller frames mean less latency and a better uniform-dt fit when the
  * hop rate jitters; 32 at ~1 kHz is a frame every ~32 ms. */

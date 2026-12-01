@@ -4,7 +4,7 @@ HTTPS with a self-signed certificate (Web Serial needs a secure page).
 
     /                       the bring-up guide, with a live Timer panel
     /node/                  the Node web UI (nodes/c5/web/dist) with our firmware to flash
-    /files/oft-timer.uf2    Timer firmware for the RP2350 board
+    /files/oft-timer-rp2350.uf2    Timer firmware for the RP2350 board
     /files/oft-b1-wiring.pdf
     /api/find               scan this machine's LAN for OFT Timers (port 7270)
     /api/timer/<ip>/<path>  GET/PUT proxy to http://<ip>:7270/oft/v1/<path>, so the HTTPS
@@ -33,7 +33,7 @@ ROOT = REPO.parent  # the folder holding oft, oft-hardware and rh-oft side by si
 SITE = BENCH / "site"
 NODE_UI = REPO / "nodes" / "c5" / "web" / "dist"
 FILES = {
-    "oft-timer.uf2": REPO / "timers" / "rp2350" / "oft-timer.uf2",
+    "oft-timer-rp2350.uf2": REPO / "timers" / "rp2350" / "oft-timer-rp2350.uf2",
     "oft-b1-wiring.pdf": REPO / "spec" / "oft-b1-wiring.pdf",
     # First build with update-over-network (new flash layout), its network update file, and
     # the last single-image build repackaged so it installs over either layout.

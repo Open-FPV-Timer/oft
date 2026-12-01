@@ -35,6 +35,11 @@ any Timer drives any Node.
 Each folder has a README saying what the hardware is, how to build, and what the files it
 builds are called.
 
+The files a build produces say what they are for: `oft-timer-<board>` and
+`oft-node-<chip>`. The version is one number for the whole repo, in `VERSION`;
+`tools/version.py 0.3.0` sets it everywhere a build reads it, `tools/version.py` checks
+that every copy matches, and a new Timer or Node adds its copy to the list in that script.
+
 `nodes/c5/` is a fork of [widscan58](https://github.com/CapnBry/widscan58) and its files
 are left where upstream has them, so upstream's fixes still apply:
 

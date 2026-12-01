@@ -1002,14 +1002,14 @@ dependencies = [
 
 [[package]]
 name = "oft-core"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "oft-nodelink",
 ]
 
 [[package]]
 name = "oft-esprom"
-version = "0.2.0"
+version = "0.2.1"
 
 [[package]]
 name = "oft-fwimage"
@@ -1021,7 +1021,7 @@ dependencies = [
 
 [[package]]
 name = "oft-nodelink"
-version = "0.2.0"
+version = "0.2.1"
 
 [[package]]
 name = "oft-timer-rp2350"

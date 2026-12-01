@@ -1,6 +1,6 @@
 /target
-/oft-timer.uf2
-/oft-timer.bin
-/oft-timer-flat.uf2
+/oft-timer-rp2350.uf2
+/oft-timer-rp2350.bin
+/oft-timer-rp2350-flat.uf2
 /fwimage/target
 /fwimage/Cargo.lock

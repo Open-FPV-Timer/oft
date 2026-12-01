@@ -17,17 +17,17 @@ race.
 rustup target add thumbv8m.main-none-eabihf
 cargo build --release
 rustup component add llvm-tools
-python3 tools/uf2.py target/thumbv8m.main-none-eabihf/release/oft-timer-rp2350 oft-timer.uf2
+python3 tools/uf2.py target/thumbv8m.main-none-eabihf/release/oft-timer-rp2350 oft-timer-rp2350.uf2
 ```
 
 The tool writes two files and prints what is in them:
 
-- `oft-timer.uf2`: **install over USB.** Hold **BOOT** on the board, plug in USB-C, release;
+- `oft-timer-rp2350.uf2`: **install over USB.** Hold **BOOT** on the board, plug in USB-C, release;
   copy the file onto the `RP2350` drive that appears. The board reboots into the firmware. No
   debug probe needed. This one file sets up the whole flash layout (below), so it is also the
   way back from any state: it works on a blank board, on a board with the older single-image
   layout, and on a board already using this layout.
-- `oft-timer.bin`: **update over the network** (next section).
+- `oft-timer-rp2350.bin`: **update over the network** (next section).
 
 `python3 tools/uf2.py --inspect <file>` checks either file and prints its contents.
 
@@ -41,12 +41,12 @@ as the `RP2350` drive.
 
 ## Update over the network
 
-Needs the layout that `oft-timer.uf2` installs, so the first install of this scheme is over
-USB. After that, open `http://<ip>:7270/`, and under **Firmware** choose `oft-timer.bin` and
+Needs the layout that `oft-timer-rp2350.uf2` installs, so the first install of this scheme is over
+USB. After that, open `http://<ip>:7270/`, and under **Firmware** choose `oft-timer-rp2350.bin` and
 press **Update over the network**. Or:
 
 ```sh
-curl -H 'Content-Type: application/octet-stream' --data-binary @oft-timer.bin http://<ip>:7270/oft/v1/fw/timer
+curl -H 'Content-Type: application/octet-stream' --data-binary @oft-timer-rp2350.bin http://<ip>:7270/oft/v1/fw/timer
 curl http://<ip>:7270/oft/v1/fw/timer     # repeat until "state":"confirmed" in the new slot
 ```
 
@@ -91,7 +91,7 @@ it will start the image.
 | New firmware crashes or hangs | Watchdog restart within 16.7 s, old firmware runs. |
 | New firmware runs but Ethernet never comes up, or nobody asks it anything | Watchdog restart within 47 s of boot, old firmware runs. |
 | Power lost while the new firmware confirms itself (about 0.1 s) | The boot ROM rewrites one sector of the new image. If that is cut short the image fails its hash and the old firmware runs. |
-| Both slots unusable (should not happen) or the partition table damaged | The board waits as the `RP2350` USB drive: copy `oft-timer.uf2`. |
+| Both slots unusable (should not happen) or the partition table damaged | The board waits as the `RP2350` USB drive: copy `oft-timer-rp2350.uf2`. |
 
 After a confirmed update the old firmware usually stays in the other slot (the boot ROM picks
 the higher build number, and falls back to the other slot if the preferred one ever fails its
@@ -99,7 +99,7 @@ hash). After a confirmed *downgrade* the boot ROM erases the newer image's first
 older one keeps booting. `GET /oft/v1/fw/timer` shows the running slot and build, the trial
 state, what the other slot holds, and what the boot ROM reported about this boot.
 
-`python3 tools/uf2.py <elf> oft-timer-flat.uf2 --flat` writes the previous layout (one image
+`python3 tools/uf2.py <elf> oft-timer-rp2350-flat.uf2 --flat` writes the previous layout (one image
 at the start of flash, no network update), should you want to go back to it. It also accepts
 the raw `.bin` of an earlier build in place of the ELF, which turns a firmware you know works
 into a UF2 that installs over any layout.
@@ -107,7 +107,7 @@ into a UF2 that installs over any layout.
 Not yet confirmed on hardware (2026-11-11): the images and the partition table are checked by
 two independent implementations here (`tools/uf2.py` and `fwimage`), written from the boot
 ROM and picotool sources, but not by the boot ROM itself. If you have `picotool`,
-`picotool info -a oft-timer.bin` should report the version and a verified hash.
+`picotool info -a oft-timer-rp2350.bin` should report the version and a verified hash.
 
 The decisions are in `fwimage/` (image checks, write order, running-slot check), with host
 tests that include cutting power after every flash operation against a model of the boot
@@ -115,7 +115,7 @@ ROM's choice:
 
 ```sh
 cd fwimage && cargo test --target x86_64-unknown-linux-gnu
-OFT_FW_IMAGE=../oft-timer.bin cargo test --target x86_64-unknown-linux-gnu   # also checks a real image
+OFT_FW_IMAGE=../oft-timer-rp2350.bin cargo test --target x86_64-unknown-linux-gnu   # also checks a real image
 ```
 
 ## Wiring

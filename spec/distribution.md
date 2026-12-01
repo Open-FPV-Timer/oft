@@ -27,15 +27,16 @@ the versions that belong together shown side by side.
 
    | Built from | Files | Used for |
    |---|---|---|
-   | `timers/rp2350` | `oft-timer.uf2` | first install over USB (hold BOOT, copy to the `RP2350` drive) |
-   | | `oft-timer.bin` | update from the Timer's page |
+   | `timers/rp2350` | `oft-timer-rp2350.uf2` | first install over USB (hold BOOT, copy to the `RP2350` drive) |
+   | | `oft-timer-rp2350.bin` | update from the Timer's page |
    | `nodes/c5` | `oft-node-c5.bin` | update through a Timer's page |
    | | `oft-node-c5-full.bin` | first install over USB with esptool, at offset 0 |
    | `timers/oftd` | `oftd` built for the Pi | install or update on a Raspberry Pi Timer |
 
    One version number across the set: a Timer, a Node and an `oftd` with the same number
-   were built from the same commit and tested together. With a second kind of Timer the
-   Timer files need the board in their names (`oft-timer-rp2350.uf2`).
+   were built from the same commit and tested together. The number is in the `VERSION`
+   file, and `tools/version.py` sets and checks every part's copy of it. Every file says
+   which hardware it is for (`oft-timer-rp2350.uf2`, `oft-node-c5.bin`).
 
 2. **The site, in this repo.** Until 2026-11-30 the flasher site was built from the
    `oft-node-c5` repo, which only knew about Nodes. The site for the whole system is a

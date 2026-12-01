@@ -1394,7 +1394,7 @@ async fn get_fw_timer(State(AppState(_, fw)): State<AppState>) -> RawJson {
     RawJson::ok(s)
 }
 
-/// `POST /oft/v1/fw/timer`: the body is a firmware image (`oft-timer.bin` from
+/// `POST /oft/v1/fw/timer`: the body is a firmware image (`oft-timer-rp2350.bin` from
 /// `tools/uf2.py`), `Content-Length` its size. It is written to the slot that is not
 /// running, verified there, and the Timer restarts to try it. See `fw.rs`.
 /// Bench convenience, not part of the OFT Protocol: anyone on the network can call it.

@@ -23,11 +23,11 @@ build() {
     (cd "$REPO/nodes/c5/web" && { [ -d node_modules ] || npm ci --no-audit --no-fund; } && npm run build >/dev/null)
     echo ">> Timer UF2"
     (cd "$REPO/timers/rp2350" && cargo build --release -q &&
-        python3 tools/uf2.py target/thumbv8m.main-none-eabihf/release/oft-timer-rp2350 oft-timer.uf2)
+        python3 tools/uf2.py target/thumbv8m.main-none-eabihf/release/oft-timer-rp2350 oft-timer-rp2350.uf2)
 }
 
 prepare() {
-    if [ ! -f "$REPO/nodes/c5/web/dist/firmware/manifest.json" ] || [ ! -f "$REPO/timers/rp2350/oft-timer.uf2" ]; then
+    if [ ! -f "$REPO/nodes/c5/web/dist/firmware/manifest.json" ] || [ ! -f "$REPO/timers/rp2350/oft-timer-rp2350.uf2" ]; then
         build
     fi
     local ip; ip="$(ip_addr)"

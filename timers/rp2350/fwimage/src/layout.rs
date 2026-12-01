@@ -101,9 +101,9 @@ pub enum LayoutError {
 impl LayoutError {
     pub const fn as_str(self) -> &'static str {
         match self {
-            LayoutError::NoPartitionTable => "this board has no A/B partition table yet: flash oft-timer.uf2 over USB once",
-            LayoutError::UnknownPartition => "started from an unknown partition: flash oft-timer.uf2 over USB",
-            LayoutError::MappingMismatch => "flash mapping does not match the expected A/B layout: flash oft-timer.uf2 over USB",
+            LayoutError::NoPartitionTable => "this board has no A/B partition table yet: flash oft-timer-rp2350.uf2 over USB once",
+            LayoutError::UnknownPartition => "started from an unknown partition: flash oft-timer-rp2350.uf2 over USB",
+            LayoutError::MappingMismatch => "flash mapping does not match the expected A/B layout: flash oft-timer-rp2350.uf2 over USB",
         }
     }
 }
