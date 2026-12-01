@@ -45,8 +45,7 @@ jobs:
       - name: Build
         working-directory: timers/rp2350
         run: |
-          rustup target add thumbv8m.main-none-eabihf
-          rustup component add llvm-tools
+          rustup show active-toolchain || rustup toolchain install   # the one in rust-toolchain.toml
           cargo build --release --locked
           python3 tools/uf2.py target/thumbv8m.main-none-eabihf/release/oft-timer-rp2350 oft-timer-rp2350.uf2
           gh release upload "$TAG" oft-timer-rp2350.uf2 oft-timer-rp2350.bin --clobber
