@@ -64,11 +64,19 @@ struct Args {
     /// Do not advertise the Timer over mDNS (`_oft._tcp`).
     #[arg(long)]
     no_mdns: bool,
+    /// Print the Timer id these options give and stop. The service installer names the
+    /// machine with it.
+    #[arg(long)]
+    print_id: bool,
 }
 
 #[tokio::main]
 async fn main() {
     let args = Args::parse();
+    if args.print_id {
+        println!("{}", args.id.clone().unwrap_or_else(|| TimerConfig::default().id));
+        return;
+    }
     let link: Box<dyn oftd::link::NodeLink> = if args.fake {
         // Fake Node booted 1.5 s before us and runs 30 ppm fast.
         let mut node = FakeNode::new(Scene::default(), NodeClock { offset_us: -1_500_000, ppm: 30.0 }, 42);

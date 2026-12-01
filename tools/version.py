@@ -19,6 +19,11 @@ def cargo(path):
     return (path, r'^(version = ")(\d+\.\d+\.\d+)(")', lambda v: v)
 
 
+def rust_array(path, name):
+    """`pub const NAME: [u8; 3] = [0, 2, 1];`"""
+    return (path, rf"^(pub const {name}: \[u8; 3\] = \[)(\d+, \d+, \d+)(\])", lambda v: v.replace(".", ", "))
+
+
 def c_define(path, name, part):
     return (path, rf"^(#define {name} )(\d+)()", lambda v: v.split(".")[part])
 
@@ -27,6 +32,7 @@ PLACES = [
     cargo("Cargo.toml"),                 # the workspace: the shared crates and oftd
     cargo("timers/rp2350/Cargo.toml"),
     cargo("nodes/stm32/Cargo.toml"),
+    rust_array("nodes/stm32/src/board.rs", "FW_VERSION"),   # what the Node says in its hello
     c_define("nodes/c5/firmware/src/proto/oft.c", "OFT_FW_MAJOR", 0),
     c_define("nodes/c5/firmware/src/proto/oft.c", "OFT_FW_MINOR", 1),
     c_define("nodes/c5/firmware/src/proto/oft.c", "OFT_FW_PATCH", 2),

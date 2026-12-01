@@ -240,7 +240,15 @@ async fn main(spawner: Spawner) {
 
     static RESOURCES: StaticCell<StackResources<{ web::WEB_TASK_POOL_SIZE + 3 }>> = StaticCell::new();
     let net_config = match net_boot {
-        state::NetConfig::Dhcp => embassy_net::Config::dhcpv4(Default::default()),
+        state::NetConfig::Dhcp => {
+            // The Timer's id as its host name (DHCP option 12), so the router's list of
+            // devices shows the same name as its page, mDNS and race software.
+            let mut dhcp = embassy_net::DhcpConfig::default();
+            let mut name = heapless::String::new();
+            let _ = core::fmt::Write::write_fmt(&mut name, format_args!("oft-{:02x}{:02x}", mac[4], mac[5]));
+            dhcp.hostname = Some(name);
+            embassy_net::Config::dhcpv4(dhcp)
+        }
         state::NetConfig::Static { address, prefix, gateway, dns } => {
             let mut dns_servers = heapless::Vec::new();
             if let Some(d) = dns {
