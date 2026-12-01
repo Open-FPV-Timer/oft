@@ -1,0 +1,93 @@
+# A release: build every part from one tag and publish the files as one GitHub release.
+# GPL-3.0-or-later.
+#
+#   tools/version.py 0.3.0, commit, then: git tag v0.3.0 && git push origin v0.3.0
+#
+# A tag with a suffix (v0.3.0-rc1) makes a pre-release: the same files, to try on hardware
+# first; the site ignores it. The files gather on a draft, which is published when every
+# build has finished, and then the site (site.yml) is rebuilt with them.
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+  actions: write
+
+env:
+  GH_TOKEN: ${{ github.token }}
+  TAG: ${{ github.ref_name }}
+
+jobs:
+  draft:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: The tag is the version in VERSION, and every part agrees
+        run: |
+          tools/version.py
+          v="$(cat VERSION)"
+          case "$TAG" in "v$v"|"v$v"-*) ;; *) echo "tag $TAG is not v$v"; exit 1 ;; esac
+      - name: Draft release
+        run: |
+          pre=""; case "$TAG" in *-*) pre="--prerelease" ;; esac
+          gh release view "$TAG" >/dev/null 2>&1 ||
+            gh release create "$TAG" --draft $pre --title "OFT ${TAG#v}" \
+              --notes "Every file here was built from this tag. A Timer and a Node with the same version were tested together. Install and update steps: https://oft.reconfpv.com/"
+
+  timer-rp2350:
+    needs: draft
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Build
+        working-directory: timers/rp2350
+        run: |
+          rustup target add thumbv8m.main-none-eabihf
+          rustup component add llvm-tools
+          cargo build --release --locked
+          python3 tools/uf2.py target/thumbv8m.main-none-eabihf/release/oft-timer-rp2350 oft-timer-rp2350.uf2
+          gh release upload "$TAG" oft-timer-rp2350.uf2 oft-timer-rp2350.bin --clobber
+
+  node-c5:
+    needs: draft
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0 # tags, for the version the firmware reports (git describe)
+      - name: Build
+        working-directory: nodes/c5
+        run: |
+          tools/docker-build.sh
+          gh release upload "$TAG" firmware/build-c5/oft-node-c5.bin firmware/build-c5/oft-node-c5-full.bin --clobber
+
+  oftd-linux-arm64:
+    needs: draft
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Build
+        run: |
+          timers/oftd/cross/build-pi.sh
+          mkdir oftd-linux-arm64
+          cp target/aarch64-unknown-linux-gnu/release/oftd timers/oftd/dist/install-service.sh oftd-linux-arm64/
+          tar czf oftd-linux-arm64.tar.gz oftd-linux-arm64
+          gh release upload "$TAG" oftd-linux-arm64.tar.gz --clobber
+
+  publish:
+    needs: [timer-rp2350, node-c5, oftd-linux-arm64]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Publish
+        run: |
+          printf '{"version": "%s", "tag": "%s", "commit": "%s", "date": "%s"}\n' \
+            "${TAG#v}" "$TAG" "$GITHUB_SHA" "$(git log -1 --format=%cI)" > release.json
+          gh release upload "$TAG" release.json --clobber
+          gh release edit "$TAG" --draft=false
+      - name: Rebuild the site with these files
+        if: ${{ !contains(github.ref_name, '-') }}
+        run: gh workflow run site.yml --ref main

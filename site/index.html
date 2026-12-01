@@ -1,0 +1,167 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Open FPV Timer</title>
+<meta name="description" content="Open FPV Timer: open lap timing hardware and firmware for FPV racing. Install and update Timers and Nodes.">
+<link rel="icon" type="image/svg+xml" href="node/favicon.svg">
+<style>
+  :root {
+    --bg: #f6f7f8; --card: #ffffff; --ink: #14181c; --soft: #56616c; --line: #dde2e7;
+    --accent: #0b6bcb; --accent-ink: #ffffff; --code: #eef1f4;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #111417; --card: #1a1f24; --ink: #e8ecef; --soft: #9aa6b1; --line: #2c343c;
+      --accent: #5aa9f5; --accent-ink: #0b1620; --code: #232a31;
+    }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink);
+    font: 16px/1.55 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  main { max-width: 860px; margin: 0 auto; padding: 32px 20px 64px; }
+  header h1 { margin: 0; font-size: 2rem; letter-spacing: -0.01em; }
+  header p { margin: 8px 0 0; color: var(--soft); max-width: 62ch; }
+  .release { display: inline-block; margin-top: 16px; padding: 4px 12px; border: 1px solid var(--line);
+    border-radius: 999px; font-size: 0.9rem; color: var(--soft); background: var(--card); }
+  .release b { color: var(--ink); }
+  nav { margin: 24px 0 8px; display: flex; flex-wrap: wrap; gap: 8px 18px; font-size: 0.95rem; }
+  a { color: var(--accent); }
+  section { background: var(--card); border: 1px solid var(--line); border-radius: 12px;
+    padding: 20px 22px; margin-top: 18px; }
+  h2 { margin: 0 0 4px; font-size: 1.25rem; }
+  h3 { margin: 20px 0 6px; font-size: 1rem; }
+  .what { margin: 0; color: var(--soft); }
+  ol, ul { margin: 6px 0 0; padding-left: 22px; }
+  li { margin: 3px 0; }
+  code { background: var(--code); padding: 1px 5px; border-radius: 4px; font-size: 0.9em;
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+  pre { background: var(--code); padding: 10px 12px; border-radius: 8px; overflow-x: auto; margin: 8px 0 0; }
+  pre code { background: none; padding: 0; }
+  .btn { display: inline-block; margin: 10px 8px 0 0; padding: 8px 16px; border-radius: 8px;
+    background: var(--accent); color: var(--accent-ink); text-decoration: none; font-weight: 600; }
+  .btn.plain { background: none; color: var(--accent); border: 1px solid var(--line); font-weight: 500; }
+  table { border-collapse: collapse; width: 100%; margin-top: 10px; font-size: 0.9rem; }
+  th, td { text-align: left; padding: 6px 10px 6px 0; border-bottom: 1px solid var(--line); vertical-align: top; }
+  td code { word-break: break-all; font-size: 0.78rem; }
+  th { color: var(--soft); font-weight: 500; }
+  .scroll { overflow-x: auto; }
+  footer { margin-top: 28px; color: var(--soft); font-size: 0.9rem; }
+</style>
+</head>
+<body>
+<main>
+<header>
+  <h1>Open FPV Timer</h1>
+  <p>Open lap timing for FPV racing. A <b>Node</b> listens to the video transmitters at the
+     gate, a <b>Timer</b> turns what it hears into lap times, and race software reads them
+     over the network.</p>
+  <span class="release">Current release: <b>{{version}}</b> · {{date}}</span>
+  <nav>
+    <a href="#node">Node</a>
+    <a href="#timer">Timer (RP2350)</a>
+    <a href="#oftd">Timer (Raspberry Pi)</a>
+    <a href="#files">All files</a>
+    <a href="https://github.com/Open-FPV-Timer/oft">Source</a>
+  </nav>
+</header>
+
+<section id="node">
+  <h2>Node · ESP32-C5</h2>
+  <p class="what">The receiver. A Seeed XIAO ESP32-C5 running the OFT Node firmware.</p>
+
+  <h3>First install, from this page</h3>
+  <ol>
+    <li>Use Chrome or Edge on a computer, and plug the Node in over USB-C.</li>
+    <li>Open the Node page and choose <b>Flash firmware</b>. It writes release {{version}}.</li>
+  </ol>
+  <a class="btn" href="node/">Open the Node page</a>
+
+  <h3>Update a Node that is wired to a Timer</h3>
+  <ol>
+    <li>Download <code>oft-node-c5.bin</code>.</li>
+    <li>Open the Timer's page (<code>http://&lt;timer address&gt;:7270/</code>), and under
+        <b>Node firmware</b> choose the file. The Timer writes it to its Nodes.</li>
+  </ol>
+  <a class="btn plain" href="files/oft-node-c5.bin" download>oft-node-c5.bin</a>
+
+  <h3>First install with esptool</h3>
+  <p class="what">For a blank board, without the browser.</p>
+  <pre><code>esptool --chip esp32c5 write-flash 0x0 oft-node-c5-full.bin</code></pre>
+  <a class="btn plain" href="files/oft-node-c5-full.bin" download>oft-node-c5-full.bin</a>
+</section>
+
+<section id="timer">
+  <h2>Timer · RP2350</h2>
+  <p class="what">The Waveshare RP2350-POE-ETH: Ethernet with power over the same cable,
+     and one to four Nodes.</p>
+
+  <h3>First install, over USB</h3>
+  <ol>
+    <li>Download <code>oft-timer-rp2350.uf2</code>.</li>
+    <li>Hold <b>BOOT</b> on the board, plug in USB-C, and release. A drive named
+        <code>RP2350</code> appears.</li>
+    <li>Copy the file onto the drive. The drive disappears: that is the board restarting
+        into the firmware.</li>
+    <li>Plug in Ethernet. The Timer takes an address from the network and serves its page
+        at <code>http://&lt;address&gt;:7270/</code>.</li>
+  </ol>
+  <a class="btn" href="files/oft-timer-rp2350.uf2" download>oft-timer-rp2350.uf2</a>
+
+  <h3>Update, over the network</h3>
+  <ol>
+    <li>Download <code>oft-timer-rp2350.bin</code>.</li>
+    <li>Open the Timer's page, and under <b>Firmware</b> choose the file. The Timer tries
+        the new firmware and goes back to the old one by itself if it does not start.</li>
+  </ol>
+  <a class="btn plain" href="files/oft-timer-rp2350.bin" download>oft-timer-rp2350.bin</a>
+</section>
+
+<section id="oftd">
+  <h2>Timer · Raspberry Pi</h2>
+  <p class="what"><code>oftd</code> is the Timer as a program for a 64-bit Raspberry Pi,
+     with its Node on the Pi's serial port.</p>
+  <ol>
+    <li>Download <code>oftd-linux-arm64.tar.gz</code> and copy it to the Pi.</li>
+    <li>Unpack it and install the service. Run the same two lines again to update.</li>
+  </ol>
+  <pre><code>tar xzf oftd-linux-arm64.tar.gz
+sudo oftd-linux-arm64/install-service.sh</code></pre>
+  <a class="btn plain" href="files/oftd-linux-arm64.tar.gz" download>oftd-linux-arm64.tar.gz</a>
+</section>
+
+<section id="files">
+  <h2>All files · release {{version}}</h2>
+  <p class="what">Everything here was built from one commit
+     (<a href="https://github.com/Open-FPV-Timer/oft/releases/tag/{{tag}}">{{tag}}</a>,
+     <code>{{commit}}</code>). A Timer and a Node with the same version were tested together,
+     so update both.</p>
+  <div class="scroll">
+  <table>
+    <tr><th>File</th><th>Size</th><th>SHA-256</th></tr>
+{{rows}}
+  </table>
+  </div>
+  <p class="what" style="margin-top:12px">Earlier releases:
+     <a href="https://github.com/Open-FPV-Timer/oft/releases">github.com/Open-FPV-Timer/oft/releases</a></p>
+</section>
+
+<section>
+  <h2>More</h2>
+  <ul>
+    <li><a href="https://github.com/Open-FPV-Timer/oft/blob/main/spec/oft-spec.md">The OFT spec</a>:
+        how race software talks to a Timer, and how a Timer talks to its Nodes.</li>
+    <li><a href="https://github.com/Open-FPV-Timer/oft-hardware">Hardware</a>: carrier boards and cases.</li>
+    <li><a href="https://github.com/Open-FPV-Timer/rh-oft">RotorHazard plugin</a>: use an OFT Timer from RotorHazard.</li>
+    <li><a href="node/scanner.html">Band scanner</a>: look at the 5.8 GHz band with a Node over USB.</li>
+  </ul>
+</section>
+
+<footer>
+  Open FPV Timer is free software (GPL-3.0-or-later). The Node firmware is built on
+  <a href="https://github.com/CapnBry/widscan58">widscan58</a> by CapnBry.
+</footer>
+</main>
+</body>
+</html>

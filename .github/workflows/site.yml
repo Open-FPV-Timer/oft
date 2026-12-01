@@ -1,0 +1,68 @@
+# The OFT site (oft.reconfpv.com): the page in site/, the Node's browser flasher
+# (nodes/c5/web) and the files of the latest release. GPL-3.0-or-later.
+#
+# It builds no firmware. A change to the page is published by pushing it to main; the
+# firmware it offers changes only when a release is published (release.yml starts this).
+#
+# One-time setup: Settings > Pages > Build and deployment > Source: GitHub Actions.
+name: Site
+
+on:
+  push:
+    branches: [main]
+    paths: ["site/**", "nodes/c5/web/**", ".github/workflows/site.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: site
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Files of the latest release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release download --dir release
+
+      - name: Node firmware for the browser flasher
+        run: python3 site/build.py flasher release nodes/c5/web/public/firmware
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: nodes/c5/web/package-lock.json
+
+      - name: Build the Node's page
+        working-directory: nodes/c5/web
+        run: |
+          npm ci
+          npm test
+          npm run build
+
+      - name: Put the site together
+        run: python3 site/build.py site release nodes/c5/web/dist _site
+
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: _site
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v5
