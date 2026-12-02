@@ -191,7 +191,7 @@ software must not depend on them. They moved here from the spec at v0.12.
 
 | Method | Path | Purpose |
 |---|---|---|
-| GET / PUT | `/network` | Body `{"mode":"dhcp"}` or `{"mode":"static","address":"192.168.1.50","prefix":24,"gateway":"192.168.1.1","dns":"..."}` (gateway and dns optional). Stored at once, used from the next start. `GET` answers `{"saved":{...},"using":"dhcp"|"static"|"dhcp (recovery jumper)","now":{"address","prefix","gateway"},"restart_needed":bool}`. A Timer with a fixed address needs a documented way back to DHCP without the network |
+| GET / PUT | `/network` | Body `{"mode":"dhcp"}` or `{"mode":"static","address":"192.168.1.50","prefix":24,"gateway":"192.168.1.1","dns":"..."}` (gateway and dns optional). Either may carry `"hostname":"gate-1"`: the name the Timer gives the DHCP server and answers to as `gate-1.local` (letters, digits and hyphens, at most 32; left out keeps the saved name, `""` goes back to the Timer's id). Stored at once, used from the next start. `GET` answers `{"saved":{...},"using":"dhcp"|"static"|"dhcp (recovery jumper)","now":{"address","prefix","gateway"},"hostname":"gate-1","restart_needed":bool}`; `hostname` is the name in use, and `"hostname_clash":true` is added when the chosen name was already taken on the network, so the Timer answers to its id instead. A Timer with a fixed address needs a documented way back to DHCP without the network |
 | GET / PUT | `/pins` | For Timers whose Nodes are wired to GPIO pins. Body: the pin (GPIO number) for each signal, `{"nodes":[{"tx":4,"rx":5}],"sync":6,"en":7,"boot":8}`. `nodes` has one serial link per Node, first Node first, and its length is how many Nodes the Timer drives (1 to `capabilities.pins.max_nodes`); `tx` is the Timer's transmit (to the Node's RX). `sync` is one wire shared by every Node. `en` and `boot` are optional (§5.1): `null` or left out means not wired, and they are given together or not at all; where given they too are one wire each to every Node. Stored at once, used from the next start; a body the hardware cannot do is refused with 400 and a reason. `GET` answers `{"saved":{...},"using":{...},"defaults":{...},"choices":{"nodes":[{"tx":[...],"rx":[...]}, ...],"out":[...]},"restart_needed":bool}`; `choices.nodes[k]` lists the pins the k-th link may use (links differ: some are hardware UARTs with fixed pins) and `choices.out` the pins allowed for `sync`, and for `en` and `boot` where they are wired. Clients should keep this out of everyday view: it only changes when a board is wired differently |
 | POST | `/restart` | Restart the Timer (202, then the connection drops) |
 | GET / POST | `/fw/timer` | Update this firmware over the network (above) |
@@ -236,6 +236,7 @@ A **hang**, as opposed to a panic, is still not caught: see "Not yet".
 With the `usb-console` feature (on by default) the USB-C port is a serial port while the
 Timer runs: open it in PuTTY or any terminal (speed does not matter), press Enter, type
 `help`. Commands: `status`, `net`, `net dhcp`, `net static <address>/<prefix> [gateway]`,
+`hostname`, `hostname <name>`, `hostname default`,
 `restart`, `bootsel`. It is a second way back from a wrong fixed address. The OFT Protocol
 is not served there.
 
@@ -284,10 +285,14 @@ pid.codes test pair (1209:0001): get real ones before boards go to other people.
   bootloader loses an answer every few seconds for a reason not yet found; the Timer starts
   a new write session at that point each time. Progress and a diagnosis at `GET`.
 - `mdns.rs`: announces `<id>._oft._tcp.local.` with the same TXT keys as `oftd` (`id`, `fw`,
-  `proto`, `seats`, `nodes`, `level`) and answers for `<id>.local`, so
-  `http://oft-a867.local:7270/` works where the client resolves `.local` names. The
-  messages are built in `fwimage/src/mdns.rs` (host-tested). IPv4 only, no name-conflict
-  probing (the name comes from the chip id).
+  `proto`, `seats`, `nodes`, `level`) and answers for `<host>.local`, so
+  `http://oft-a867.local:7270/` works where the client resolves `.local` names. The host
+  name is the Timer's id unless one was chosen (Network on the page, `hostname` on the USB
+  console); the same name goes to the DHCP server. A chosen name is checked when the link
+  comes up: the Timer asks three times who has it, and if another machine answers it uses
+  `<id>.local` for that run and says so in `GET /network`. The instance name stays the id.
+  The recovery jumper also sets a chosen name aside. The messages are built in
+  `fwimage/src/mdns.rs` (host-tested). IPv4 only.
 - `netdev.rs`: nothing is queued for sending while the Ethernet link is down. Without this
   the W6300's send buffer fills while unplugged and the cable is never noticed again.
 - `fw.rs`: firmware update over Ethernet on the boot ROM's A/B partitions: `POST /oft/v1/fw/timer`,
@@ -382,12 +387,10 @@ and nest (the running Timer goes 100 KB deep). It is why the connection limit st
 - **Smaller request tasks.** Each costs 20.7 KB of RAM and the deep `poll` frames; finding
   out what makes the futures that large would allow more connections.
 - Status LED.
-- Renaming the Timer. Today `/info` says "OFT Timer" for every Timer, and the id
-  (`oft-a867`) comes from the chip. A name set from the page and the USB console, saved
-  with the other settings, should show in `/info`, in the page title and in the mDNS
-  announcement (as the instance name, and as `<name>.local` where it makes a valid host
-  name), so race software and people can tell Timers apart. The id stays fixed: clients
-  key on it.
+- A display name for the Timer. Today `/info` says "OFT Timer" for every Timer, and the id
+  (`oft-a867`) comes from the chip. The host name can be chosen (above); a free-text name
+  set the same way should show in `/info` and in the page title, so race software and
+  people can tell Timers apart. The id stays fixed: clients key on it.
 - First-boot checks: SPI clock (starts at 30 MHz; Waveshare runs 70), UART pins vs the
   header silkscreen, whether the C5's BOOT strap is GPIO28 on the XIAO.
 

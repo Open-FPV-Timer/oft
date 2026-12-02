@@ -40,7 +40,12 @@ Commands:\r\n\
   net static <address>/<prefix> [gateway]\r\n\
                save a fixed address, e.g.\r\n\
                net static 192.168.1.50/24 192.168.1.1\r\n\
-  restart      restart the Timer (network changes apply then)\r\n\
+  hostname     the host name now and the saved one\r\n\
+  hostname <name>\r\n\
+               save a host name (letters, digits, hyphens), e.g. hostname gate-1\r\n\
+  hostname default\r\n\
+               save: use the Timer's id as its host name\r\n\
+  restart      restart the Timer (network and name changes apply then)\r\n\
   bootsel      restart as the RP2350 USB drive, to install firmware\r\n\
   help\r\n";
 
@@ -170,12 +175,33 @@ async fn show_net(port: &mut Port, timer: &'static Timer) -> Result<(), Endpoint
     say(port, &s).await
 }
 
+async fn show_host(port: &mut Port, timer: &'static Timer) -> Result<(), EndpointError> {
+    let (saved, boot, clash) = timer.with(|i| (i.saved.host, i.host_boot, i.host_clash));
+    let id = timer.id();
+    let mut s: String<160> = String::new();
+    let _ = write!(s, "Host name now: {}", timer.host_now());
+    if clash {
+        let _ = write!(s, "  ({} is already taken on this network)", timer.host_boot());
+    }
+    let _ = write!(s, "\r\nSaved:         {}", saved.as_ref().map_or(id.as_str(), |h| h.as_str()));
+    let _ = s.push_str(if saved != boot { "  (applies at the next restart)\r\n" } else { "\r\n" });
+    say(port, &s).await
+}
+
 async fn save_net(port: &mut Port, timer: &'static Timer, fw: &'static Fw, net: NetConfig) -> Result<(), EndpointError> {
     let saved = timer.with(|i| Saved { net, ..i.saved });
+    save(port, timer, fw, saved, false).await
+}
+
+async fn save(port: &mut Port, timer: &'static Timer, fw: &'static Fw, saved: Saved, host: bool) -> Result<(), EndpointError> {
     match crate::settings::save(timer, fw, saved).await {
         Ok(()) => {
             say(port, "Saved. Type restart to use it.\r\n").await?;
-            show_net(port, timer).await
+            if host {
+                show_host(port, timer).await
+            } else {
+                show_net(port, timer).await
+            }
         }
         Err(e) => {
             say(port, "Could not save: ").await?;
@@ -217,7 +243,22 @@ async fn run(port: &mut Port, timer: &'static Timer, fw: &'static Fw, line: &str
                 let _ = s.push_str("\r\n");
             });
             say(port, &s).await?;
-            show_net(port, timer).await
+            show_net(port, timer).await?;
+            show_host(port, timer).await
+        }
+        (Some("hostname"), None, ..) => show_host(port, timer).await,
+        (Some("hostname"), Some(name), None, _) => {
+            let host = if name == "default" { Ok(None) } else { crate::web::parse_host(name).map(Some) };
+            match host {
+                Ok(host) => {
+                    let saved = timer.with(|i| Saved { host, ..i.saved });
+                    save(port, timer, fw, saved, true).await
+                }
+                Err(e) => {
+                    say(port, e).await?;
+                    say(port, "\r\n").await
+                }
+            }
         }
         (Some("net"), None, ..) => show_net(port, timer).await,
         (Some("net"), Some("dhcp"), None, _) => save_net(port, timer, fw, NetConfig::Dhcp).await,

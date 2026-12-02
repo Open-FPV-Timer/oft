@@ -13,9 +13,10 @@
 //! ```
 //!
 //! Kept simple on purpose: names are written out in full (no compression in what it sends,
-//! though it reads compressed questions), there is no probing for name conflicts (the name
-//! comes from the chip's unique id) and no known-answer suppression (it may answer a
-//! question the asker already knew the answer to; harmless).
+//! though it reads compressed questions) and there is no known-answer suppression (it may
+//! answer a question the asker already knew the answer to; harmless). A host name the user
+//! chose is checked once before use (`probe`, `claims_host`): if another machine answers for
+//! it, the caller goes back to the name made from the chip's unique id, which needs no check.
 
 pub const PORT: u16 = 5353;
 pub const GROUP: [u8; 4] = [224, 0, 0, 251];
@@ -210,6 +211,62 @@ pub fn announce(s: &Service, out: &mut [u8]) -> usize {
     } else {
         0
     }
+}
+
+/// A host name the Timer can take: one DNS label of letters, digits and hyphens, not
+/// starting or ending with a hyphen, at most `HOST_MAX` long (what DHCP option 12 is given
+/// room for).
+pub const HOST_MAX: usize = 32;
+pub fn valid_host(s: &str) -> bool {
+    let b = s.as_bytes();
+    !b.is_empty() && b.len() <= HOST_MAX && b.iter().all(|c| c.is_ascii_alphanumeric() || *c == b'-') && b[0] != b'-' && b[b.len() - 1] != b'-'
+}
+
+/// The question "who has `<host>.local`?", to send to the group before taking the name.
+/// Returns the length, or 0 if `out` is too small.
+pub fn probe(host: &str, out: &mut [u8]) -> usize {
+    let mut w = Writer::new(out);
+    w.u16(0);
+    w.u16(0);
+    w.u16(1);
+    w.u16(0);
+    w.u16(0);
+    w.u16(0);
+    w.name(&[host, "local"]);
+    w.u16(TYPE_A);
+    w.u16(CLASS_IN);
+    if w.ok {
+        w.len
+    } else {
+        0
+    }
+}
+
+/// Whether a received message is a response giving `<host>.local` an address other than
+/// `ours`: someone else on the network already has the name.
+pub fn claims_host(msg: &[u8], host: &str, ours: [u8; 4]) -> bool {
+    claimed(msg, host, ours).unwrap_or(false)
+}
+
+fn claimed(msg: &[u8], host: &str, ours: [u8; 4]) -> Option<bool> {
+    let h = |i: usize| Some(u16::from_be_bytes([*msg.get(i)?, *msg.get(i + 1)?]) as usize);
+    if h(2)? & 0x8000 == 0 {
+        return Some(false);
+    }
+    let mut at = 12;
+    for _ in 0..h(4)?.min(16) {
+        at = read_name(msg, at, &[])?.0 + 4;
+    }
+    for _ in 0..(h(6)? + h(8)? + h(10)?).min(64) {
+        let (e, matched) = read_name(msg, at, &[host, "local"])?;
+        let (rtype, n) = (h(e)?, h(e + 8)?);
+        let data = msg.get(e + 10..e + 10 + n)?;
+        if matched && rtype == TYPE_A as usize && n == 4 && data != ours {
+            return Some(true);
+        }
+        at = e + 10 + n;
+    }
+    Some(false)
 }
 
 /// Read a name at `at`, following compression pointers, and compare it label by label
@@ -574,5 +631,34 @@ mod tests {
         // too small a buffer is reported, not overrun
         assert_eq!(announce(&SVC, &mut [0u8; 64]), 0);
         assert!(respond(&query(0, &[("_oft._tcp.local", TYPE_PTR, CLASS_IN)]), PORT, &SVC, &mut [0u8; 64]).is_none());
+    }
+
+    #[test]
+    fn host_names_are_checked() {
+        for ok in ["gate-1", "a", "OFT-a867", "x2345678901234567890123456789012"] {
+            assert!(valid_host(ok), "{ok}");
+        }
+        for bad in ["", "-gate", "gate-", "start finish", "gate.1", "gate_1", "x23456789012345678901234567890123"] {
+            assert!(!valid_host(bad), "{bad}");
+        }
+    }
+
+    #[test]
+    fn a_probe_asks_for_the_host_and_another_machines_answer_is_a_claim() {
+        let mut out = [0u8; 64];
+        let n = probe("gate-1", &mut out);
+        assert_eq!(&out[..n], query(0, &[("gate-1.local", TYPE_A, CLASS_IN)]).as_slice());
+        // Another Timer with that name answers the probe.
+        let other = Service { host: "Gate-1", addr: [192, 168, 36, 9], ..SVC };
+        let (_, answer) = { let mut o = [0u8; 512]; let r = respond(&out[..n], PORT, &other, &mut o).unwrap(); (r, o[..r.len].to_vec()) };
+        assert!(claims_host(&answer, "gate-1", [192, 168, 36, 3]));
+        // Our own answer, a different name, a question, and rubbish are not claims.
+        assert!(!claims_host(&answer, "gate-1", [192, 168, 36, 9]));
+        assert!(!claims_host(&answer, "gate-2", [192, 168, 36, 3]));
+        assert!(!claims_host(&out[..n], "gate-1", [192, 168, 36, 3]));
+        assert!(!claims_host(&answer[..answer.len() - 2], "gate-1", [192, 168, 36, 3]));
+        let mut full = [0u8; 512];
+        let n = announce(&other, &mut full);
+        assert!(claims_host(&full[..n], "gate-1", [192, 168, 36, 3]));
     }
 }

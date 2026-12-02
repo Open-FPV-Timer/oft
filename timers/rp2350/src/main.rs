@@ -165,12 +165,14 @@ async fn main(spawner: Spawner) {
     crash::watchdog_start();
     let net_recovery = jumper && saved.net != state::NetConfig::Dhcp;
     let net_boot = if net_recovery { state::NetConfig::Dhcp } else { saved.net };
+    // The jumper also sets a chosen host name aside for this start.
+    let host_boot = if jumper { None } else { saved.host };
     drop(recovery_pin);
     // The Timer's two big parts (90 KB) live in statics of their own (`Timer::new`): built
     // inside it, they went onto the stack twice over at start-up, to within 4 KB of its end
     // (measured 2026-11-30 with `load.stack_boot_free`).
     let boot_seed = seed() as u32;
-    let timer: &'static Timer = TIMER.init_with(|| Timer::new(boot_seed, mac, saved, net_boot, net_recovery));
+    let timer: &'static Timer = TIMER.init_with(|| Timer::new(boot_seed, mac, saved, net_boot, net_recovery, host_boot));
 
     // --- Nodes: the shared EN/BOOT lines and one serial link each, on the saved pins
     // (checked when they were saved and again when read back; `settings::load` falls back
@@ -241,12 +243,10 @@ async fn main(spawner: Spawner) {
     static RESOURCES: StaticCell<StackResources<{ web::WEB_TASK_POOL_SIZE + 3 }>> = StaticCell::new();
     let net_config = match net_boot {
         state::NetConfig::Dhcp => {
-            // The Timer's id as its host name (DHCP option 12), so the router's list of
-            // devices shows the same name as its page, mDNS and race software.
+            // The host name (DHCP option 12): the one the user chose, or the Timer's id, so
+            // the router's list of devices shows the name `<name>.local` answers for.
             let mut dhcp = embassy_net::DhcpConfig::default();
-            let mut name = heapless::String::new();
-            let _ = core::fmt::Write::write_fmt(&mut name, format_args!("oft-{:02x}{:02x}", mac[4], mac[5]));
-            dhcp.hostname = Some(name);
+            dhcp.hostname = Some(timer.host_boot());
             embassy_net::Config::dhcpv4(dhcp)
         }
         state::NetConfig::Static { address, prefix, gateway, dns } => {

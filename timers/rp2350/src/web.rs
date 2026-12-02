@@ -3,7 +3,7 @@
 
 use crate::board::{NodePins, Pins, MAX_NODES, OFT_PORT, OUT_PINS};
 use crate::fw::{Fw, Other};
-use crate::state::{Config, Event, NetConfig, NetNow, Saved, SeatConfig, ThresholdConfig, Timer, MAX_SEATS, TRACE_DT_US};
+use crate::state::{Config, Event, HostName, HostText, NetConfig, NetNow, Saved, SeatConfig, ThresholdConfig, Timer, MAX_SEATS, TRACE_DT_US};
 use core::fmt::Write as _;
 use embassy_net::Stack;
 use heapless::{String, Vec};
@@ -243,7 +243,8 @@ impl ConfigJson {
 }
 
 /// Network settings: `{"mode":"dhcp"}` or
-/// `{"mode":"static","address":"192.168.1.50","prefix":24,"gateway":"192.168.1.1"}`.
+/// `{"mode":"static","address":"192.168.1.50","prefix":24,"gateway":"192.168.1.1"}`, either
+/// with `"hostname":"gate-1"` where the user chose a host name.
 #[derive(Serialize, Deserialize)]
 pub(crate) struct NetJson {
     mode: String<8>,
@@ -255,6 +256,10 @@ pub(crate) struct NetJson {
     gateway: Option<String<15>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     dns: Option<String<15>>,
+    /// The chosen host name. In a `PUT`: left out keeps the saved one, `""` goes back to
+    /// the Timer's id.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    hostname: Option<String<{ oft_fwimage::mdns::HOST_MAX }>>,
 }
 
 pub(crate) fn ip_text(a: [u8; 4]) -> String<15> {
@@ -267,18 +272,26 @@ fn ip_parse(s: &str) -> Option<[u8; 4]> {
     s.parse::<core::net::Ipv4Addr>().ok().map(|a| a.octets())
 }
 
-impl From<NetConfig> for NetJson {
-    fn from(n: NetConfig) -> Self {
+impl NetJson {
+    fn of(n: NetConfig, host: Option<HostName>) -> Self {
+        let hostname = host.and_then(|h| String::try_from(h.as_str()).ok());
         match n {
-            NetConfig::Dhcp => NetJson { mode: String::try_from("dhcp").unwrap(), address: None, prefix: None, gateway: None, dns: None },
+            NetConfig::Dhcp => NetJson { mode: String::try_from("dhcp").unwrap(), address: None, prefix: None, gateway: None, dns: None, hostname },
             NetConfig::Static { address, prefix, gateway, dns } => {
-                NetJson { mode: String::try_from("static").unwrap(), address: Some(ip_text(address)), prefix: Some(prefix), gateway: gateway.map(ip_text), dns: dns.map(ip_text) }
+                NetJson { mode: String::try_from("static").unwrap(), address: Some(ip_text(address)), prefix: Some(prefix), gateway: gateway.map(ip_text), dns: dns.map(ip_text), hostname }
             }
         }
     }
-}
 
-impl NetJson {
+    /// The host name this asks for, given the one saved now.
+    fn into_host(&self, saved: Option<HostName>) -> Result<Option<HostName>, &'static str> {
+        match self.hostname.as_deref() {
+            None => Ok(saved),
+            Some("") => Ok(None),
+            Some(h) => parse_host(h).map(Some),
+        }
+    }
+
     fn into_net(&self) -> Result<NetConfig, &'static str> {
         match self.mode.as_str() {
             "dhcp" => Ok(NetConfig::Dhcp),
@@ -307,7 +320,12 @@ impl NetJson {
 #[cfg_attr(not(feature = "usb-console"), allow(dead_code))]
 pub(crate) fn parse_net(address: &str, prefix: u8, gateway: Option<&str>) -> Result<NetConfig, &'static str> {
     let text = |s: &str| String::<15>::try_from(s).map_err(|_| "address must be an IPv4 address like 192.168.1.50");
-    NetJson { mode: String::try_from("static").unwrap(), address: Some(text(address)?), prefix: Some(prefix), gateway: gateway.map(text).transpose()?, dns: None }.into_net()
+    NetJson { mode: String::try_from("static").unwrap(), address: Some(text(address)?), prefix: Some(prefix), gateway: gateway.map(text).transpose()?, dns: None, hostname: None }.into_net()
+}
+
+/// Validate a host name (the page's and the USB console's way in).
+pub(crate) fn parse_host(h: &str) -> Result<HostName, &'static str> {
+    HostName::parse(h).ok_or("host name must be 1 to 32 letters, digits and hyphens, not starting or ending with a hyphen")
 }
 
 #[derive(Serialize, Deserialize, Clone, Copy)]
@@ -369,7 +387,7 @@ pub(crate) struct SavedJson {
 
 impl From<&Saved> for SavedJson {
     fn from(s: &Saved) -> Self {
-        SavedJson { config: s.config.as_ref().map(ConfigJson::from), network: Some(s.net.into()), pins: (s.pins != Pins::default()).then(|| s.pins.into()) }
+        SavedJson { config: s.config.as_ref().map(ConfigJson::from), network: Some(NetJson::of(s.net, s.host)), pins: (s.pins != Pins::default()).then(|| s.pins.into()) }
     }
 }
 
@@ -378,6 +396,7 @@ impl SavedJson {
     pub(crate) fn into_saved(self) -> Saved {
         Saved {
             config: self.config.and_then(|c| c.into_config().ok()),
+            host: self.network.as_ref().and_then(|n| n.into_host(None).ok()).flatten(),
             net: self.network.and_then(|n| n.into_net().ok()).unwrap_or_default(),
             pins: self.pins.and_then(|p| p.into_pins().ok()).unwrap_or_default(),
         }
@@ -424,6 +443,11 @@ struct NetStateJson {
     /// "dhcp", "static", or "dhcp (recovery jumper)".
     using: &'static str,
     now: Option<NetNowJson>,
+    /// The name `<hostname>.local` answers for now.
+    hostname: HostText,
+    /// The chosen host name was already taken on this network, so `hostname` is the id.
+    #[serde(skip_serializing_if = "core::ops::Not::not")]
+    hostname_clash: bool,
     /// The saved settings differ from what this boot started with.
     restart_needed: bool,
 }
@@ -902,17 +926,20 @@ async fn delete_config_save(State(AppState(t, fw)): State<AppState>, _: Writer) 
 }
 
 fn net_state(t: &Timer) -> RawJson {
+    let hostname = t.host_now();
     RawJson::of(
         200,
         &t.with(|i| NetStateJson {
-            saved: i.saved.net.into(),
+            hostname,
+            hostname_clash: i.host_clash,
+            saved: NetJson::of(i.saved.net, i.saved.host),
             using: match (i.net_recovery, i.net_boot) {
                 (true, _) => "dhcp (recovery jumper)",
                 (false, NetConfig::Dhcp) => "dhcp",
                 (false, NetConfig::Static { .. }) => "static",
             },
             now: i.net_now.map(|n: NetNow| NetNowJson { address: ip_text(n.address), prefix: n.prefix, gateway: n.gateway.map(ip_text) }),
-            restart_needed: i.net_recovery || i.saved.net != i.net_boot,
+            restart_needed: i.net_recovery || i.saved.net != i.net_boot || i.saved.host != i.host_boot,
         }),
     )
 }
@@ -927,7 +954,11 @@ async fn put_network(State(AppState(t, fw)): State<AppState>, _: Writer, picoser
         Ok(net) => net,
         Err(e) => return RawJson::error(400, e),
     };
-    let saved = t.with(|i| Saved { net, ..i.saved });
+    let host = match n.into_host(t.with(|i| i.saved.host)) {
+        Ok(host) => host,
+        Err(e) => return RawJson::error(400, e),
+    };
+    let saved = t.with(|i| Saved { net, host, ..i.saved });
     match crate::settings::save(t, fw, saved).await {
         Ok(()) => net_state(t),
         Err(e) => RawJson::error(500, e),

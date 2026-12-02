@@ -351,6 +351,9 @@
     <label class="field net-static"><span>Gateway <button type="button" class="tip" data-tip="Optional. Only needed to reach the Timer from another network." aria-label="Help">?</button></span><input type="text" id="net-gw" placeholder="192.168.1.1" size="15"></label>
   </div>
   <div class="row">
+    <label class="field"><span>Host name <button type="button" class="tip" data-tip="The name the Timer gives the router (DHCP) and answers to as name.local. Letters, digits and hyphens, up to 32. Leave empty to use the Timer's id. If another device already has the name, the Timer answers to its id instead." aria-label="Help">?</button></span><input type="text" id="net-host" maxlength="32" size="20" autocapitalize="off" autocomplete="off" spellcheck="false"></label>
+  </div>
+  <div class="row">
     <button class="btn w" id="net-save">Save network settings</button>
     <button class="btn ghost w" id="restart">Restart the Timer</button>
   </div>
@@ -777,7 +780,8 @@
     $("persist").hidden = !persist;
     $("th-scope-row").hidden = !(c.config && c.config.seat_thresholds);
     if ($("nav-network").hidden !== !c.network) { $("nav-network").hidden = !c.network; showPage(); }
-    $("net-name").textContent = `http://${String(info.id).toLowerCase()}.local:${location.port || 80}/ where .local names resolve`;
+    if (!hostShown) $("net-name").textContent = `http://${String(info.id).toLowerCase()}.local:${location.port || 80}/ where .local names resolve`;
+    $("net-host").placeholder = info.id;
     if (!persist) { saveState = null; setupState(); } else if (on("setup", "dashboard")) loadSaveState();
     showControl();
     if (c.network && !netDirty && on("network")) loadNetwork();
@@ -975,13 +979,21 @@
   });
 
   // ---------------------------------------------------------------- network
-  let netDirty = false;
+  let netDirty = false, hostShown = false;
   function netFields() { for (const e of document.querySelectorAll(".net-static")) e.hidden = $("net-mode").value !== "static"; }
   function showNetwork(n) {
     $("net-now").textContent = n.now ? `${n.now.address}/${n.now.prefix}` + (n.now.gateway ? `, gateway ${n.now.gateway}` : "") : "no address yet";
     $("net-how").textContent = { dhcp: "DHCP", static: "fixed address", "dhcp (recovery jumper)": "DHCP, because the recovery jumper is fitted" }[n.using] || n.using;
     $("net-pending").hidden = !n.restart_needed;
+    // Firmware from before the host name setting reports none; its name is its id.
+    $("net-host").closest("label").hidden = n.hostname === undefined;
+    if (n.hostname !== undefined) {
+      hostShown = true;
+      $("net-name").textContent = `http://${n.hostname.toLowerCase()}.local:${location.port || 80}/ where .local names resolve`
+        + (n.hostname_clash ? `. Another device already has the name ${n.saved.hostname || ""}, so this Timer answers to its id.` : "");
+    }
     if (netDirty) return;
+    $("net-host").value = n.saved.hostname || "";
     $("net-mode").value = n.saved.mode;
     $("net-addr").value = n.saved.address || (n.now ? n.now.address : "");
     const p = String(n.saved.prefix || (n.now ? n.now.prefix : 24));
@@ -991,7 +1003,7 @@
     netFields();
   }
   async function loadNetwork() { try { showNetwork(await json("/network")); } catch { /* older firmware */ } }
-  for (const id of ["net-addr", "net-gw"]) $(id).addEventListener("input", () => { netDirty = true; });
+  for (const id of ["net-addr", "net-gw", "net-host"]) $(id).addEventListener("input", () => { netDirty = true; });
   for (const id of ["net-mode", "net-prefix"]) $(id).addEventListener("change", () => { netDirty = true; netFields(); });
   $("net-save").addEventListener("click", async () => {
     const isStatic = $("net-mode").value === "static";
@@ -999,7 +1011,10 @@
     const addr = $("net-addr").value.trim(), gw = $("net-gw").value.trim();
     if (isStatic && !ip(addr)) return fail("The address must look like 192.168.1.50.");
     if (isStatic && gw && !ip(gw)) return fail("The gateway must look like 192.168.1.1, or be left empty.");
+    const host = $("net-host").value.trim();
+    if (host && !/^[A-Za-z0-9]([A-Za-z0-9-]{0,30}[A-Za-z0-9])?$/.test(host)) return fail("The host name can have letters, digits and hyphens, up to 32, and cannot start or end with a hyphen.");
     const body = isStatic ? { mode: "static", address: addr, prefix: Number($("net-prefix").value), ...(gw ? { gateway: gw } : {}) } : { mode: "dhcp" };
+    if (!$("net-host").closest("label").hidden) body.hostname = host;
     if (isStatic && !(await ask({ title: `Save the fixed address ${addr}?`, body: `After the next restart the Timer answers only at http://${addr}:${location.port || 7270}/.\n\nIf that address is wrong for your network, you will need the recovery jumper or the USB console to get back in.`, ok: "Save address" }))) return;
     try {
       netDirty = false;

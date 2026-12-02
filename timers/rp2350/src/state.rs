@@ -50,12 +50,40 @@ pub enum NetConfig {
     Static { address: [u8; 4], prefix: u8, gateway: Option<[u8; 4]>, dns: Option<[u8; 4]> },
 }
 
+/// A host name the user chose for the Timer (`oft_fwimage::mdns::valid_host`). `Copy`, so it
+/// can sit in `Saved`.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct HostName {
+    len: u8,
+    bytes: [u8; oft_fwimage::mdns::HOST_MAX],
+}
+
+impl HostName {
+    pub fn parse(s: &str) -> Option<Self> {
+        if !oft_fwimage::mdns::valid_host(s) {
+            return None;
+        }
+        let mut bytes = [0; oft_fwimage::mdns::HOST_MAX];
+        bytes[..s.len()].copy_from_slice(s.as_bytes());
+        Some(Self { len: s.len() as u8, bytes })
+    }
+
+    pub fn as_str(&self) -> &str {
+        core::str::from_utf8(&self.bytes[..self.len as usize]).unwrap_or("")
+    }
+}
+
+/// A Timer's host name as text: the chosen one, or its id.
+pub type HostText = heapless::String<{ oft_fwimage::mdns::HOST_MAX }>;
+
 /// What was read from flash at start-up, and what a save writes back.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
 pub struct Saved {
     /// The power-on config; `None` = the built-in defaults.
     pub config: Option<Config>,
     pub net: NetConfig,
+    /// The host name for DHCP and `<name>.local`; `None` = the Timer's id.
+    pub host: Option<HostName>,
     pub pins: crate::board::Pins,
 }
 
@@ -260,6 +288,10 @@ pub struct Inner {
     pub net_boot: NetConfig,
     /// The recovery jumper was fitted at start-up, so a saved static address was ignored.
     pub net_recovery: bool,
+    /// The host name this boot started with (`None` = the id).
+    pub host_boot: Option<HostName>,
+    /// Another machine already answered for `host_boot`, so `.local` uses the id this run.
+    pub host_clash: bool,
     pub net_now: Option<NetNow>,
     /// The Node pins this boot started with.
     pub pins_boot: crate::board::Pins,
@@ -358,7 +390,7 @@ pub enum Event {
 }
 
 impl Timer {
-    pub fn new(boot_id: u32, mac: [u8; 6], saved: Saved, net_boot: NetConfig, net_recovery: bool) -> Self {
+    pub fn new(boot_id: u32, mac: [u8; 6], saved: Saved, net_boot: NetConfig, net_recovery: bool, host_boot: Option<HostName>) -> Self {
         // Zeroed statics, filled where they stand.
         static TRACES: static_cell::ConstStaticCell<[Option<Trace>; MAX_SEATS]> = static_cell::ConstStaticCell::new([const { None }; MAX_SEATS]);
         static HOSTS: static_cell::StaticCell<Hosts<MAX_NODES>> = static_cell::StaticCell::new();
@@ -382,6 +414,8 @@ impl Timer {
                 saved,
                 net_boot,
                 net_recovery,
+                host_boot,
+                host_clash: false,
                 net_now: None,
                 pins_boot: saved.pins,
                 control: oft_core::control::Control::new(boot_id),
@@ -390,6 +424,30 @@ impl Timer {
             events: PubSubChannel::new(),
             boot_id,
             mac,
+        }
+    }
+
+    /// The Timer's id, `oft-` and the last two bytes of its MAC address.
+    pub fn id(&self) -> HostText {
+        let mut s = HostText::new();
+        let _ = core::fmt::Write::write_fmt(&mut s, format_args!("oft-{:02x}{:02x}", self.mac[4], self.mac[5]));
+        s
+    }
+
+    /// The host name this boot asked DHCP for: the chosen one, or the id.
+    pub fn host_boot(&self) -> HostText {
+        match self.with(|i| i.host_boot) {
+            Some(h) => HostText::try_from(h.as_str()).unwrap_or_else(|_| self.id()),
+            None => self.id(),
+        }
+    }
+
+    /// The name `<name>.local` answers for now: `host_boot`, unless it clashed.
+    pub fn host_now(&self) -> HostText {
+        if self.with(|i| i.host_clash) {
+            self.id()
+        } else {
+            self.host_boot()
         }
     }
 

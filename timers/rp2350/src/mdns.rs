@@ -1,5 +1,7 @@
 //! mDNS / DNS-SD: the Timer announces itself as `<id>._oft._tcp.local.` (spec §6.1) and
-//! answers for `<id>.local`, so clients find it without being told an address.
+//! answers for `<host>.local`, so clients find it without being told an address. The host
+//! name is the Timer's id unless the user chose one; a chosen name is checked once per link
+//! (`check_host`), and if another machine has it the Timer answers for `<id>.local` instead.
 //! `oft_fwimage::mdns` builds and reads the messages; this is the socket around it.
 //!
 //! Same instance name and TXT keys as `oftd`: `id`, `fw`, `proto`, `seats`, `nodes`, `level`.
@@ -11,7 +13,7 @@ use embassy_net::udp::{PacketMetadata, UdpSocket};
 use embassy_net::{IpAddress, IpEndpoint, Ipv4Address, Stack};
 use embassy_time::{Duration, Ticker};
 use heapless::String;
-use oft_fwimage::mdns::{announce, respond, Service, GROUP, PORT};
+use oft_fwimage::mdns::{announce, claims_host, probe, respond, Service, GROUP, PORT};
 use static_cell::StaticCell;
 
 const SERVICE: &str = "_oft._tcp";
@@ -30,6 +32,25 @@ fn facts(timer: &Timer, stack: Stack<'static>) -> Option<Facts> {
     Some(Facts { addr, seats, nodes })
 }
 
+/// Ask the network three times, 250 ms apart, whether another machine has `host`.
+async fn taken(socket: &mut UdpSocket<'static>, group: IpEndpoint, host: &str, ours: [u8; 4], msg: &mut [u8], out: &mut [u8]) -> bool {
+    for _ in 0..3 {
+        let n = probe(host, out);
+        if n > 0 {
+            let _ = socket.send_to(&out[..n], group).await;
+        }
+        let until = embassy_time::Instant::now() + Duration::from_millis(250);
+        while let Ok(r) = embassy_time::with_deadline(until, socket.recv_from(msg)).await {
+            if let Ok((n, _)) = r {
+                if claims_host(&msg[..n], host, ours) {
+                    return true;
+                }
+            }
+        }
+    }
+    false
+}
+
 #[embassy_executor::task]
 pub async fn mdns_task(timer: &'static Timer, stack: Stack<'static>) -> ! {
     static RX_META: StaticCell<[PacketMetadata; 4]> = StaticCell::new();
@@ -45,8 +66,9 @@ pub async fn mdns_task(timer: &'static Timer, stack: Stack<'static>) -> ! {
     let _ = socket.bind(PORT);
     let group = IpEndpoint::new(IpAddress::Ipv4(Ipv4Address::from(GROUP)), PORT);
 
-    let mut id: String<8> = String::new();
-    let _ = write!(id, "oft-{:02x}{:02x}", timer.mac[4], timer.mac[5]);
+    let id = timer.id();
+    // A chosen host name is checked each time the link comes up.
+    let mut checked = false;
 
     let mut tick = Ticker::every(Duration::from_secs(1));
     let mut known: Option<Facts> = None;
@@ -60,16 +82,25 @@ pub async fn mdns_task(timer: &'static Timer, stack: Stack<'static>) -> ! {
             // No address: nothing to say, and the group membership went with the link.
             known = None;
             joined = false;
+            checked = false;
             continue;
         };
         if !joined {
             joined = stack.join_multicast_group(Ipv4Address::from(GROUP)).is_ok();
         }
+        if joined && !checked {
+            checked = true;
+            let want = timer.host_boot();
+            let clash = want != id && taken(&mut socket, group, want.as_str(), f.addr, msg, out).await;
+            timer.with(|i| i.host_clash = clash);
+            continue;
+        }
+        let host = timer.host_now();
         let (mut seats, mut nodes): (String<3>, String<3>) = (String::new(), String::new());
         let _ = write!(seats, "{}", f.seats);
         let _ = write!(nodes, "{}", f.nodes);
         let txt = [("id", id.as_str()), ("fw", env!("CARGO_PKG_VERSION")), ("proto", "1"), ("seats", seats.as_str()), ("nodes", nodes.as_str()), ("level", "L2")];
-        let service = Service { service: SERVICE, instance: id.as_str(), host: id.as_str(), port: crate::board::OFT_PORT, addr: f.addr, txt: &txt };
+        let service = Service { service: SERVICE, instance: id.as_str(), host: host.as_str(), port: crate::board::OFT_PORT, addr: f.addr, txt: &txt };
         match event {
             Either::First(Ok((n, from))) => {
                 if let Some(reply) = respond(&msg[..n], from.endpoint.port, &service, out) {

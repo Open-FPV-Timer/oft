@@ -14,8 +14,8 @@
 # user who called sudo. That user needs the `dialout` group for the serial port (and `gpio`
 # to update an STM32 Node), and keeps
 # the saved settings in ~/.config/oftd/settings.json. Run again to update oftd.
-# It also sets the machine's host name to the Timer's id (oft-xxxx); OFT_KEEP_HOSTNAME=1
-# before the command leaves the name alone.
+# It also sets the machine's host name to the Timer's id (oft-xxxx). OFT_HOSTNAME=gate-1
+# before the command sets that name instead; OFT_KEEP_HOSTNAME=1 leaves the name alone.
 # To remove: sudo systemctl disable --now oftd && sudo rm /etc/systemd/system/oftd.service
 # GPL-3.0-or-later.
 set -e
@@ -48,8 +48,10 @@ WantedBy=multi-user.target
 UNIT
 systemctl daemon-reload
 # The machine takes the Timer's id as its host name, so the router's list of devices shows
-# the name the Timer's page, mDNS and race software show. OFT_KEEP_HOSTNAME=1 leaves it.
-ID="$(sudo -u "$RUN_AS" /usr/local/bin/oftd --serial "$PORT" $EXTRA --print-id 2>/dev/null || true)"
+# the name the Timer's page, mDNS and race software show. OFT_HOSTNAME picks another name;
+# OFT_KEEP_HOSTNAME=1 leaves it.
+ID="${OFT_HOSTNAME:-$(sudo -u "$RUN_AS" /usr/local/bin/oftd --serial "$PORT" $EXTRA --print-id 2>/dev/null || true)}"
+case "$ID" in -*|*-|*[!A-Za-z0-9-]*) echo "not a host name: $ID (letters, digits and hyphens)" >&2; exit 1 ;; esac
 if [ -n "$ID" ] && [ -z "${OFT_KEEP_HOSTNAME:-}" ] && [ "$(hostname)" != "$ID" ]; then
     echo "host name: $(hostname) -> $ID"
     hostnamectl set-hostname "$ID"
