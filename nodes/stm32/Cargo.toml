@@ -1,6 +1,6 @@
 [package]
 name = "oft-node-stm32"
-version = "0.2.1"
+version = "0.2.2"
 edition = "2021"
 license = "GPL-3.0-or-later"
 description = "OFT Node firmware for RotorHazard-style STM32 timers (S32_BPill pin map, NuclearHazard): up to 8 RX5808 receivers, one seat each, on the Node link"

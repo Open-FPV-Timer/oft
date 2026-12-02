@@ -5,7 +5,7 @@ members = ["crates/oft-nodelink", "crates/oft-esprom", "crates/oft-core", "crate
 exclude = ["timers/rp2350", "nodes/stm32"]
 
 [workspace.package]
-version = "0.2.1"
+version = "0.2.2"
 edition = "2021"
 license = "GPL-3.0-or-later"
 repository = "https://github.com/open-fpv-timer/oft"

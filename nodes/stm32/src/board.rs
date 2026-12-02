@@ -18,7 +18,7 @@ use embassy_stm32::rcc::{ADCPrescaler, AHBPrescaler, APBPrescaler, Hse, HseMode,
 use embassy_stm32::time::Hertz;
 use embassy_stm32::Config;
 
-pub const FW_VERSION: [u8; 3] = [0, 2, 1];
+pub const FW_VERSION: [u8; 3] = [0, 2, 2];
 /// How this Node names itself to the Timer (the `chip` of a node in `/info`).
 pub const CHIP: &str = "stm32f1-rx5808";
 
