@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Open FPV Timer</title>
 <meta name="description" content="Open FPV Timer: open lap timing hardware and firmware for FPV racing. Install and update Timers and Nodes.">
-<link rel="icon" type="image/svg+xml" href="node/favicon.svg">
+<link rel="icon" type="image/svg+xml" href="favicon.svg">
 <style>
   :root {
     --bg: #f6f7f8; --card: #ffffff; --ink: #14181c; --soft: #56616c; --line: #dde2e7;
@@ -21,6 +21,7 @@
   body { margin: 0; background: var(--bg); color: var(--ink);
     font: 16px/1.55 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
   main { max-width: 860px; margin: 0 auto; padding: 32px 20px 64px; }
+  .logo { display: block; height: 44px; width: auto; margin-bottom: 14px; color: var(--ink); }
   header h1 { margin: 0; font-size: 2rem; letter-spacing: -0.01em; }
   header p { margin: 8px 0 0; color: var(--soft); max-width: 62ch; }
   .release { display: inline-block; margin-top: 16px; padding: 4px 12px; border: 1px solid var(--line);
@@ -53,6 +54,7 @@
 <body>
 <main>
 <header>
+  <svg class="logo" viewBox="8 0 180 72" role="img" aria-label="OFT"><circle cx="40" cy="40" r="24" fill="none" stroke="currentColor" stroke-width="12" stroke-dasharray="124 26.8" transform="rotate(-8 40 40)"/><rect x="33" y="1" width="14" height="10" rx="2" fill="currentColor"/><path d="M40 40 L56.9 25.9" fill="none" stroke="currentColor" stroke-width="8" stroke-linecap="round"/><circle cx="40" cy="40" r="7" fill="currentColor"/><path fill="currentColor" d="M86 10h40v12H98v12h20v12H98v24H86zM136 10h50v12h-19v48h-12V22h-19z"/></svg>
   <h1>Open FPV Timer</h1>
   <p>Open lap timing for FPV racing. A <b>Node</b> listens to the video transmitters at the
      gate, a <b>Timer</b> turns what it hears into lap times, and race software reads them

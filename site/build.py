@@ -68,6 +68,8 @@ def site(rel: Path, node_ui: Path, out: Path) -> None:
     # For anything that wants the newest files without reading the page (a Timer's own page).
     (out / "files" / "release.json").write_text(json.dumps({**info, "files": listed}, indent=2) + "\n")
     shutil.copytree(node_ui, out / "node")
+    for name in ("logo.svg", "favicon.svg"):
+        shutil.copyfile(SITE.parent / "brand" / name, out / name)
     for f in SITE.iterdir():
         if f.name not in ("build.py", "index.html") and f.is_file():
             shutil.copyfile(f, out / f.name)

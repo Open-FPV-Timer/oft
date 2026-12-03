@@ -10,7 +10,7 @@ name: Site
 on:
   push:
     branches: [main]
-    paths: ["site/**", "nodes/c5/web/**", ".github/workflows/site.yml"]
+    paths: ["site/**", "brand/**", "nodes/c5/web/**", ".github/workflows/site.yml"]
   workflow_dispatch:
 
 permissions:

@@ -1,3 +1,5 @@
+<picture><source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/Open-FPV-Timer/oft/main/brand/logo-dark.svg"><img src="https://raw.githubusercontent.com/Open-FPV-Timer/oft/main/brand/logo-light.svg" alt="OFT" height="56"></picture>
+
 # OFT — Open FPV Timer
 
 Everything that makes an OFT Timer: the spec, the code every Timer shares, the firmware for
@@ -14,6 +16,7 @@ a Timer and a Node built from the same tag were tested together.
 | [`nodes/c5/`](nodes/c5/) | Node firmware for the ESP32-C5: a fork of widscan58, kept as upstream lays it out |
 | [`nodes/stm32/`](nodes/stm32/) | Node firmware for RotorHazard-style STM32 boards with RX5808 receivers |
 | `bench/` | Tests that run against any Timer: conformance, load, the page's channel planner |
+| `brand/` | The OFT mark: logo, tab icon, and the pictures for GitHub |
 | `site/` | The OFT page, [oft.reconfpv.com](https://oft.reconfpv.com/): install and update steps, and the files of the latest release |
 
 Kept in their own repos: [rh-oft](https://github.com/Open-FPV-Timer/rh-oft) (the RotorHazard
